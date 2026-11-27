@@ -65,6 +65,15 @@ export default function ProgressPage() {
   const [reviewedCount, setReviewedCount] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'mastery' | 'mistakes' | 'revision' | 'history'>('overview');
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const paramTab = new URLSearchParams(window.location.search).get('tab');
+      if (paramTab && ['overview', 'mastery', 'mistakes', 'revision', 'history'].includes(paramTab)) {
+        setActiveTab(paramTab as any);
+      }
+    }
+  }, []);
+
   // Phase 2 / Phase 4 State
   const [p4Mastery, setP4Mastery] = useState<Record<string, number>>({});
   const [p4Recs, setP4Recs] = useState<Recommendation[]>([]);

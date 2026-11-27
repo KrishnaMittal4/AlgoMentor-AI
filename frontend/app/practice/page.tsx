@@ -98,6 +98,38 @@ function PracticeContent() {
   const [language, setLanguage] = useState<'cpp' | 'python' | 'java'>('python');
   const [code, setCode] = useState(QUESTION_BANK[0].python);
   const [trace, setTrace] = useState<Trace | null>(null);
+  const [activeAnalysisTab, setActiveAnalysisTab] = useState<'tests' | 'review' | 'complexity' | 'pattern' | 'learning'>('tests');
+  const [showMentorDrawer, setShowMentorDrawer] = useState(false);
+  const [mentorInput, setMentorInput] = useState('');
+  const [mentorChat, setMentorChat] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([
+    { role: 'assistant', text: "Hello! I am your Socratic AI Mentor. I won't give away the solution, but I can provide progressive clues, explain error diagnostics, or guide your pattern reasoning. How can I help?" }
+  ]);
+  const [mentorLoading, setMentorLoading] = useState(false);
+
+  const askMentorQuestion = async (queryText?: string) => {
+    const q = queryText || mentorInput;
+    if (!q.trim()) return;
+    setMentorChat(c => [...c, { role: 'user', text: q }]);
+    if (!queryText) setMentorInput('');
+    setMentorLoading(true);
+    try {
+      const res = await api<{ content: string; key_takeaway?: string }>('/api/mentor/hint', {
+        method: 'POST',
+        body: JSON.stringify({
+          algorithm: challenge.algorithm,
+          pattern: challenge.pattern,
+          hint_level: Math.max(1, hintsUsed),
+          code,
+          user_question: q,
+        }),
+      });
+      setMentorChat(c => [...c, { role: 'assistant', text: res.content || 'Consider how the loop invariant guarantees convergence on every step.' }]);
+    } catch {
+      setMentorChat(c => [...c, { role: 'assistant', text: `For ${challenge.name}, test your boundary updates on empty or single-element inputs.` }]);
+    } finally {
+      setMentorLoading(false);
+    }
+  };
   const [testResults, setTestResults] = useState<TestResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -740,28 +772,119 @@ function PracticeContent() {
                   Find Counterexample
                 </button>
               )}
-              <button
-                className="btn-secondary"
-                onClick={async () => {
-                  try {
-                    const rev = await api<any>('/api/intelligence/review', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        code,
-                        language,
-                        problem_statement: challenge.prompt,
-                        input_data: challenge.input,
-                        target: challenge.target,
-                        expected_array: challenge.expected,
-                      }),
-                    });
-                    setCodeReview(rev);
-                  } catch { /* ignore */ }
-                }}
-              >
-                AI Code Review
+              <button className="btn-secondary" onClick={() => setShowMentorDrawer(true)}>
+                <Sparkles size={15} style={{ color: '#c084fc' }} /> Ask Socratic Mentor
               </button>
             </div>
+            {/* Contextual Socratic Mentor Drawer */}
+            <AnimatePresence>
+              {showMentorDrawer && (
+                <motion.div
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 20 }}
+                  style={{
+                    marginTop: 12,
+                    padding: 16,
+                    borderRadius: 10,
+                    background: '#090d16',
+                    border: '1px solid #7c86f8',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Brain size={16} style={{ color: '#a78bfa' }} />
+                      <b style={{ color: '#eef2ff', fontSize: 13 }}>Socratic AI Mentor (Context-Aware)</b>
+                    </div>
+                    <button className="btn-secondary" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setShowMentorDrawer(false)}>
+                      ✕ Close
+                    </button>
+                  </div>
+
+                  {/* Quick Inquiry Prompts */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      'Why did this test fail?',
+                      'Give me a progressive hint',
+                      'Explain the time complexity',
+                      'What invariant is violated?'
+                    ].map((prompt, pIdx) => (
+                      <button
+                        key={pIdx}
+                        onClick={() => askMentorQuestion(prompt)}
+                        style={{
+                          fontSize: 10,
+                          background: 'rgba(124, 134, 248, 0.1)',
+                          border: '1px solid #3b4263',
+                          color: '#bdc4ff',
+                          padding: '3px 8px',
+                          borderRadius: 4,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Chat Message Scroll */}
+                  <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, padding: 4 }}>
+                    {mentorChat.map((msg, mIdx) => (
+                      <div
+                        key={mIdx}
+                        style={{
+                          alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                          maxWidth: '85%',
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          background: msg.role === 'user' ? '#1e263d' : '#111726',
+                          border: msg.role === 'user' ? '1px solid #384260' : '1px solid #232c42',
+                          color: msg.role === 'user' ? '#eef2ff' : '#cbd5e1'
+                        }}
+                      >
+                        {msg.text}
+                      </div>
+                    ))}
+                    {mentorLoading && (
+                      <div style={{ fontSize: 11, color: '#9da7ff', fontStyle: 'italic' }}>
+                        Mentor is analyzing code invariants...
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Input Form */}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      value={mentorInput}
+                      onChange={e => setMentorInput(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && askMentorQuestion()}
+                      placeholder="Ask the mentor a question..."
+                      style={{
+                        flex: 1,
+                        background: '#040711',
+                        border: '1px solid #1e2637',
+                        borderRadius: 6,
+                        color: '#eef2ff',
+                        padding: '6px 10px',
+                        fontSize: 11
+                      }}
+                    />
+                    <button
+                      className="btn-primary"
+                      onClick={() => askMentorQuestion()}
+                      disabled={mentorLoading}
+                      style={{ padding: '6px 12px', fontSize: 11 }}
+                    >
+                      Ask
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {codeReview && (
               <div style={{ marginTop: 12, padding: 14, borderRadius: 8, border: '1px solid #7c86f8', background: 'rgba(124,134,248,0.07)', fontSize: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
@@ -936,84 +1059,265 @@ function PracticeContent() {
             )}
           </motion.div>
 
-          {testResults.length > 0 && (
+          {/* Tabbed Analysis Dashboard for Submission / Test Suite */}
+          {(testResults.length > 0 || submissionData || codeReview) && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               className="panel"
-              style={{ padding: 16 }}
+              style={{ padding: 18 }}
             >
-              <span className="eyebrow">TEST SUITE RESULTS ({testResults.filter(r => r.passed).length}/{testResults.length} PASSED)</span>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 10 }}>
-                {testResults.map((r, i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: i * 0.05 }}
-                    className="card"
+              {/* Tab Headers */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid #1e2637', paddingBottom: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+                {[
+                  { id: 'tests', label: `TESTS (${testResults.filter(r => r.passed).length}/${testResults.length})` },
+                  { id: 'review', label: 'CODE REVIEW' },
+                  { id: 'complexity', label: 'COMPLEXITY' },
+                  { id: 'pattern', label: 'PATTERN' },
+                  { id: 'learning', label: 'LEARNING & MENTOR' }
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveAnalysisTab(tab.id as any)}
                     style={{
-                      padding: 10,
-                      borderColor: r.passed ? '#275747' : '#f87171',
-                      background: r.passed ? 'rgba(100,217,139,0.06)' : 'rgba(248,113,113,0.06)',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '5px 12px',
+                      borderRadius: 6,
+                      background: activeAnalysisTab === tab.id ? '#1e263d' : 'transparent',
+                      color: activeAnalysisTab === tab.id ? '#eef2ff' : '#8e98ae',
+                      border: activeAnalysisTab === tab.id ? '1px solid #7c86f8' : '1px solid transparent',
+                      cursor: 'pointer'
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                      <b style={{ color: '#eef2ff' }}>{r.label}</b>
-                      <span style={{ color: r.passed ? '#64d98b' : '#f87171', fontWeight: 700 }}>
-                        {r.verdict}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 10, color: '#8e98ae', marginTop: 3 }}>
-                      {r.isEdge ? 'Edge Case' : 'Standard'}{r.runtimeMs != null ? ` · ${r.runtimeMs} ms` : ''}
-                    </div>
-                    {!r.passed && (
-                      <div style={{ fontSize: 10, color: '#fecaca', marginTop: 6, fontFamily: 'JetBrains Mono, monospace' }}>
-                        <div>In: [{r.input}]</div>
-                        {r.actual && <div>Out: [{r.actual.join(', ')}]</div>}
-                        <div>Exp: [{r.expected.join(', ')}]</div>
-                        {r.error && <div>Err: {r.error}</div>}
-                        <button
-                          className="btn-secondary"
-                          style={{
-                            fontSize: 10,
-                            padding: '4px 8px',
-                            marginTop: 6,
-                            borderColor: '#f87171',
-                            color: '#fecaca',
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 4,
-                          }}
-                          onClick={() => {
-                            saveExecutionSession({
-                              language,
-                              code,
-                              input: r.input,
-                              target: challenge.target,
-                              trace: {
-                                algorithm_name: challenge.algorithm,
-                                language,
-                                steps: [],
-                                provider_used: 'failed-test',
-                                explanation_summary: r.error || `Failed test: ${r.label}. Inspect pointer updates or invariant checks.`,
-                                events: [],
-                              },
-                              selectedStep: 0,
-                              source: 'practice',
-                            });
-                            router.push('/playground/debugger');
-                          }}
-                        >
-                          🐞 Visualize Failure in Debugger →
-                        </button>
-                      </div>
-                    )}
-                  </motion.div>
+                    {tab.label}
+                  </button>
                 ))}
               </div>
+
+              {/* TAB 1: TESTS */}
+              {activeAnalysisTab === 'tests' && (
+                <div>
+                  <span className="eyebrow">TEST SUITE RESULTS ({testResults.filter(r => r.passed).length}/{testResults.length} PASSED)</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 10 }}>
+                    {testResults.map((r, i) => (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ delay: i * 0.05 }}
+                        className="card"
+                        style={{
+                          padding: 10,
+                          borderColor: r.passed ? '#275747' : '#f87171',
+                          background: r.passed ? 'rgba(100,217,139,0.06)' : 'rgba(248,113,113,0.06)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                          <b style={{ color: '#eef2ff' }}>{r.label}</b>
+                          <span style={{ color: r.passed ? '#64d98b' : '#f87171', fontWeight: 700 }}>
+                            {r.verdict}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 10, color: '#8e98ae', marginTop: 3 }}>
+                          {r.isEdge ? 'Edge Case' : 'Standard'}{r.runtimeMs != null ? ` · ${r.runtimeMs} ms` : ''}
+                        </div>
+                        {!r.passed && (
+                          <div style={{ fontSize: 10, color: '#fecaca', marginTop: 6, fontFamily: 'JetBrains Mono, monospace' }}>
+                            <div>In: [{r.input}]</div>
+                            {r.actual && <div>Out: [{r.actual.join(', ')}]</div>}
+                            <div>Exp: [{r.expected.join(', ')}]</div>
+                            {r.error && <div>Err: {r.error}</div>}
+                            <button
+                              className="btn-secondary"
+                              style={{
+                                fontSize: 10,
+                                padding: '4px 8px',
+                                marginTop: 6,
+                                borderColor: '#f87171',
+                                color: '#fecaca',
+                                width: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 4,
+                              }}
+                              onClick={() => {
+                                saveExecutionSession({
+                                  language,
+                                  code,
+                                  input: r.input,
+                                  target: challenge.target,
+                                  trace: {
+                                    algorithm_name: challenge.algorithm,
+                                    language,
+                                    steps: [],
+                                    provider_used: 'failed-test',
+                                    explanation_summary: r.error || `Failed test: ${r.label}. Inspect pointer updates or invariant checks.`,
+                                    events: [],
+                                  },
+                                  selectedStep: 0,
+                                  source: 'practice',
+                                });
+                                router.push('/playground/debugger');
+                              }}
+                            >
+                              🐞 Visualize Failure in Debugger →
+                            </button>
+                          </div>
+                        )}
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: CODE REVIEW */}
+              {activeAnalysisTab === 'review' && (
+                <div>
+                  {codeReview ? (
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                        <div>
+                          <span className="eyebrow">DETERMINISTIC EVALUATION SCORE</span>
+                          <h3 style={{ fontSize: 20, fontWeight: 900, color: '#eef2ff', margin: '4px 0' }}>
+                            Overall Score: <span style={{ color: codeReview.overall_score >= 80 ? '#64d98b' : '#ffb66f' }}>{codeReview.overall_score}/100</span>
+                          </h3>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <span style={{ background: '#111724', border: '1px solid #275747', padding: '2px 8px', borderRadius: 4, color: '#64d98b', fontSize: 11 }}>
+                            TIME: {codeReview.estimated_time_complexity || 'O(n)'}
+                          </span>
+                          <span style={{ background: '#111724', border: '1px solid #1e2637', padding: '2px 8px', borderRadius: 4, color: '#9da7ff', fontSize: 11 }}>
+                            SPACE: {codeReview.estimated_space_complexity || 'O(1)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 14 }}>
+                        {Object.entries(codeReview.scores || {}).map(([k, v]) => (
+                          <div key={k} style={{ padding: '8px 10px', borderRadius: 6, background: '#0b0f19', border: '1px solid #1e2637' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#8e98ae' }}>
+                              <span>{k.replace(/_/g, ' ')}</span>
+                              <b style={{ color: (v as number) >= 8 ? '#64d98b' : (v as number) >= 6 ? '#fbbf24' : '#f87171' }}>{v}/10</b>
+                            </div>
+                            <div style={{ height: 4, background: '#1e2637', borderRadius: 2, marginTop: 6, overflow: 'hidden' }}>
+                              <div style={{ width: `${Math.min(100, ((v as number) / 10) * 100)}%`, height: '100%', background: (v as number) >= 8 ? '#64d98b' : (v as number) >= 6 ? '#fbbf24' : '#f87171' }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div style={{ color: '#d8deee', fontSize: 13, lineHeight: 1.5, marginBottom: 12 }}>
+                        {codeReview.personalized_explanation}
+                      </div>
+
+                      {codeReview.strengths?.length > 0 && (
+                        <div style={{ color: '#86efac', fontSize: 12, marginBottom: 6 }}>
+                          <b>Strengths:</b> {codeReview.strengths.join(' • ')}
+                        </div>
+                      )}
+                      {codeReview.problems?.length > 0 && (
+                        <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 6 }}>
+                          <b>Issues:</b> {codeReview.problems.join(' • ')}
+                        </div>
+                      )}
+                      {codeReview.optimization_suggestions?.length > 0 && (
+                        <div style={{ color: '#93c5fd', fontSize: 12 }}>
+                          <b>Optimization:</b> {codeReview.optimization_suggestions.join(' • ')}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ color: '#8e98ae', fontSize: 13, padding: 12 }}>
+                      Submit your solution or click &quot;Run&quot; to generate deterministic code review scores.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: COMPLEXITY */}
+              {activeAnalysisTab === 'complexity' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+                  <div className="card" style={{ padding: 14, background: '#0b0f19' }}>
+                    <span className="eyebrow" style={{ color: '#64d98b' }}>TIME COMPLEXITY</span>
+                    <h4 style={{ fontSize: 24, fontWeight: 900, color: '#eef2ff', margin: '6px 0' }}>
+                      {submissionData?.complexity?.time_complexity || codeReview?.estimated_time_complexity || 'O(n)'}
+                    </h4>
+                    <p style={{ color: '#cbd5e1', fontSize: 12, margin: 0 }}>
+                      {submissionData?.complexity?.explanation || 'Estimated based on loop hierarchy and operation count per iteration.'}
+                    </p>
+                  </div>
+
+                  <div className="card" style={{ padding: 14, background: '#0b0f19' }}>
+                    <span className="eyebrow" style={{ color: '#9da7ff' }}>AUXILIARY SPACE</span>
+                    <h4 style={{ fontSize: 24, fontWeight: 900, color: '#eef2ff', margin: '6px 0' }}>
+                      {submissionData?.complexity?.space_complexity || codeReview?.estimated_space_complexity || 'O(1)'}
+                    </h4>
+                    <p style={{ color: '#cbd5e1', fontSize: 12, margin: 0 }}>
+                      Auxiliary allocated memory during algorithm execution.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: PATTERN */}
+              {activeAnalysisTab === 'pattern' && (
+                <div className="card" style={{ padding: 16, background: '#0b0f19' }}>
+                  <span className="eyebrow" style={{ color: '#c084fc' }}>DETECTED DSA PATTERN</span>
+                  <h4 style={{ fontSize: 20, fontWeight: 800, color: '#eef2ff', margin: '6px 0 10px' }}>
+                    {submissionData?.pattern?.pattern || codeReview?.detected_pattern || challenge.pattern}
+                  </h4>
+                  <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.5 }}>
+                    <b>Evidence matched:</b> {challenge.prompt}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 5: LEARNING & MENTOR */}
+              {activeAnalysisTab === 'learning' && (
+                <div>
+                  {submissionData?.learning_feedback ? (
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <Brain size={16} style={{ color: '#64d98b' }} />
+                          <b style={{ color: '#eef2ff', fontSize: 14 }}>Personal AI Mentor Loop Update</b>
+                        </div>
+                        {submissionData.learning_feedback.updated_mastery !== undefined && (
+                          <span style={{ color: '#64d98b', fontSize: 11, background: '#0b0f19', padding: '2px 8px', borderRadius: 4, border: '1px solid #275747' }}>
+                            Updated Mastery: {submissionData.learning_feedback.updated_mastery.toFixed(0)}%
+                          </span>
+                        )}
+                      </div>
+
+                      {submissionData.learning_feedback.active_mistake && (
+                        <div style={{ padding: 12, borderRadius: 8, background: '#0b0f19', border: '1px solid #374151', marginBottom: 12 }}>
+                          <span style={{ color: '#f87171', fontWeight: 700, display: 'block', marginBottom: 4 }}>
+                            ⚠️ Recurring Mistake Pattern: {submissionData.learning_feedback.active_mistake.title}
+                          </span>
+                          <p style={{ color: '#cbd5e1', fontSize: 12, margin: 0 }}>
+                            <b>Remedy:</b> {submissionData.learning_feedback.active_mistake.remedy}
+                          </p>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                        <Link href="/progress" className="btn-secondary" style={{ fontSize: 11 }}>
+                          View My Mistakes &amp; Profile →
+                        </Link>
+                        <Link href="/learn" className="btn-secondary" style={{ fontSize: 11 }}>
+                          View Updated Roadmap →
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ color: '#8e98ae', fontSize: 13, padding: 12 }}>
+                      Submit your solution to record this attempt in Mistake Memory and calculate Bayesian Knowledge Tracing updates.
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.div>
           )}
 

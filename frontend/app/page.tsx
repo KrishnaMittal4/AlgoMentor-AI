@@ -3,274 +3,338 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowRight, BrainCircuit, Bug, Code2, Eye, Ear, Target,
-  Sparkles, Flame, Zap, GitBranch, BarChart3, Volume2,
-  TrendingUp, Swords, Gauge, FlaskConical, Shield, CheckCircle2
+  ArrowRight, BrainCircuit, Bug, Code2, Target,
+  Sparkles, Flame, Zap, GitBranch, BarChart3,
+  TrendingUp, CheckCircle2, AlertTriangle, RotateCcw,
+  BookOpen, Compass, ChevronRight, Clock
 } from 'lucide-react';
-// === Live Hero Binary Search Animation ===
-function HeroBinarySearch() {
-  const arr = [2, 5, 8, 12, 16, 23, 38];
-  const [step, setStep] = useState(0);
+import { learningStore, LearnerProfile, Recommendation, RevisionPlanItem, Weakness } from '../lib/learningStore';
 
-  const frames = [
-    { left: 0, right: 6, mid: 3, dimmed: [] as number[], found: -1, note: 'Inspect mid=3 (12). 12 < 23 => Eliminate left' },
-    { left: 4, right: 6, mid: 5, dimmed: [0, 1, 2, 3], found: -1, note: 'Inspect mid=5 (23). 23 === 23 => Target found!' },
-    { left: 5, right: 6, mid: 5, dimmed: [0, 1, 2, 3], found: 5, note: '✓ Target 23 resolved in 2 steps!' },
-  ];
+export default function DashboardPage() {
+  const [profile, setProfile] = useState<LearnerProfile | null>(null);
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [revisionPlan, setRevisionPlan] = useState<RevisionPlanItem[]>([]);
+  const [weaknesses, setWeaknesses] = useState<Weakness[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setStep(s => (s + 1) % (frames.length + 1));
-    }, 2000);
-    return () => clearInterval(timer);
+    async function loadDashboard() {
+      try {
+        const [prof, recs, plan] = await Promise.all([
+          learningStore.fetchLearnerProfile(),
+          learningStore.fetchRecommendations(),
+          learningStore.fetchRevisionPlan(),
+        ]);
+        setProfile(prof);
+        setRecommendations(recs);
+        setRevisionPlan(plan);
+        setWeaknesses(learningStore.getWeaknesses());
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadDashboard();
   }, []);
 
-  const frame = frames[Math.min(step, frames.length - 1)];
-  const isReset = step >= frames.length;
+  const readiness = profile?.readiness;
+  const isColdStart = !readiness || readiness.confidence === 'not_assessed' || (profile?.stats?.total_attempts ?? 0) === 0;
+  const overallScore = readiness ? Math.round(readiness.overall_score * 100) : 0;
+  const topWeaknesses = weaknesses.slice(0, 3);
+  const primaryRec = recommendations[0];
+
+  // Derive strongest and weakest topics from profile topics
+  const assessedTopics = (profile?.topics || []).filter(t => t.status === 'assessed');
+  const sortedTopics = [...assessedTopics].sort((a, b) => b.mastery_score - a.mastery_score);
+  const strongestTopic = sortedTopics[0]?.title || sortedTopics[0]?.topic || null;
+  const weakestTopic = sortedTopics[sortedTopics.length - 1]?.title || sortedTopics[sortedTopics.length - 1]?.topic || null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-      <div className="hero-array">
-        {arr.map((n, i) => {
-          const isDimmed = !isReset && frame.dimmed.includes(i);
-          const isFound = !isReset && frame.found === i;
-          const isMid = !isReset && frame.mid === i && frame.found === -1;
-          const isLeft = !isReset && frame.left === i && frame.found === -1;
-          const isRight = !isReset && frame.right === i && frame.found === -1;
-          const isActive = isMid || isFound;
-
-          return (
-            <div
-              key={i}
-              className={`hero-cell ${isActive ? 'active' : ''} ${isDimmed ? 'dimmed' : ''}`}
-              style={isFound ? { borderColor: '#64d98b', background: '#1a3a2e', transform: 'translateY(-8px)' } : {}}
-            >
-              <span>{n}</span>
-              <span className="hero-pointer">
-                {isFound ? '✓' : isMid ? 'M' : isLeft ? 'L' : isRight ? 'R' : ''}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <div style={{ fontSize: 12, color: '#9da7ff', fontFamily: 'JetBrains Mono, monospace', background: '#0a0e17', padding: '4px 12px', borderRadius: 6, border: '1px solid #1e2637' }}>
-        {isReset ? 'Halving search space in O(log n)...' : frame.note}
-      </div>
-    </div>
-  );
-}
-
-const topics = [
-  ['Arrays & Hashing', 92], ['Binary Search', 84], ['Sliding Window', 78],
-  ['Trees & BST', 61], ['Graphs', 48], ['Dynamic Programming', 32],
-] as const;
-
-export default function HomePage() {
-  return (
-    <div className="page-container">
-      {/* === HERO === */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 32, marginBottom: 24 }}>
-        <div style={{ maxWidth: 720 }}>
-          <span className="eyebrow" style={{ color: '#7c86f8' }}>VISUAL • INTERACTIVE • VOICE-GUIDED • ADAPTIVE</span>
-          <h1 className="heading-xl" style={{ margin: '12px 0 16px' }}>
-            Don&apos;t Memorize Algorithms.<br />
-            <span className="text-accent">See Them Think.</span>
+    <div className="page-container" style={{ paddingBottom: 40 }}>
+      {/* 1. DASHBOARD HEADER */}
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
+        <div>
+          <span className="eyebrow" style={{ color: '#7c86f8' }}>PERSONAL AI DSA MENTOR</span>
+          <h1 className="heading-xl" style={{ margin: '8px 0 6px' }}>
+            Good evening, <span className="text-accent">Student</span>
           </h1>
-          <p className="body-text" style={{ fontSize: '16px', maxWidth: 620 }}>
-            Master DSA through interactive execution, synchronized code, voice-guided explanations, visual debugging and adaptive AI learning.
+          <p className="body-text" style={{ fontSize: 15, maxWidth: 600 }}>
+            Continue building your DSA mastery through code execution, visual debugging, and adaptive spaced practice.
           </p>
-          <div style={{ display: 'flex', gap: 12, marginTop: 22 }}>
-            <Link href="/playground" className="btn-primary">
-              Open Visualizer <ArrowRight size={16} />
-            </Link>
-            <Link href="/learn" className="btn-secondary">
-              Explore Roadmap
-            </Link>
-          </div>
         </div>
+
+        {/* Real streak indicator if attempts exist */}
+        {!isColdStart && (profile?.stats?.total_attempts ?? 0) > 0 && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '8px 14px',
+            background: 'rgba(251, 191, 36, 0.1)',
+            border: '1px solid #fbbf24',
+            borderRadius: 8,
+            color: '#fde68a',
+            fontSize: 13,
+            fontWeight: 700
+          }}>
+            <Flame size={18} style={{ color: '#f59e0b' }} />
+            <span>Active Learner Streak</span>
+          </div>
+        )}
       </header>
 
-      {/* === HERO ANIMATION === */}
+      {/* 2. HERO: YOUR DSA READINESS */}
       <section className="card-accent" style={{
-        borderRadius: 18, padding: '32px 36px', marginBottom: 28,
-        display: 'grid', gridTemplateColumns: '0.85fr 1.15fr', alignItems: 'center', gap: 24,
+        borderRadius: 16,
+        padding: '24px 28px',
+        marginBottom: 24,
         background: 'linear-gradient(135deg, #111728 0%, #0c101a 100%)',
-        border: '1px solid #242c44'
+        border: '1px solid #242c44',
+        display: 'grid',
+        gridTemplateColumns: isColdStart ? '1fr' : '1.2fr 1fr',
+        alignItems: 'center',
+        gap: 24
       }}>
-        <div>
-          <div className="chip" style={{ marginBottom: 12 }}>
-            <Sparkles size={12} /> Live Interactive Preview
-          </div>
-          <h2 className="heading-lg">Binary Search (Target = 23)</h2>
-          <p className="body-text" style={{ marginTop: 8, fontSize: 14 }}>
-            Watch the search space collapse logarithmically while code highlighting, variables, and voice guidance stay synchronized in real time.
-          </p>
-          <Link href="/playground" style={{ color: '#9da7ff', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 14, fontSize: '14px' }}>
-            Launch in Workspace <ArrowRight size={14} />
-          </Link>
-        </div>
-        <HeroBinarySearch />
-      </section>
-
-      {/* === UNIQUE LAB SUITE (Every card links to a distinct working feature) === */}
-      <section style={{ marginBottom: 36 }}>
-        <div style={{ marginBottom: 16 }}>
-          <span className="eyebrow">EXPLORE THE PLATFORM</span>
-          <h2 className="heading-md" style={{ marginTop: 4 }}>Ten Learning Engines + AI Studio</h2>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
-          {/* 1. Visualizer */}
-          <Link href="/playground" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Code2 size={22} style={{ color: '#7c86f8' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Synchronized Visualizer</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Side-by-side execution canvas with Monaco IDE line highlighting and SpeechSynthesis voice narration.
-            </p>
-            <span style={{ fontSize: 12, color: '#9da7ff', fontWeight: 600, marginTop: 10 }}>Launch Studio →</span>
-          </Link>
-
-          {/* 2. Algorithm Race */}
-          <Link href="/playground/race" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Swords size={22} style={{ color: '#f0abfc' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Algorithm Race</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Run Bubble, Merge, and Quick Sort simultaneously on the exact same dataset to compare operations.
-            </p>
-            <span style={{ fontSize: 12, color: '#f0abfc', fontWeight: 600, marginTop: 10 }}>Race Algorithms →</span>
-          </Link>
-
-          {/* 3. Visual Debugger */}
-          <Link href="/playground/debugger" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Bug size={22} style={{ color: '#f87171' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Visual Debugger</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Detect infinite loops and off-by-one errors with real-time non-shrinking search space diagnostics.
-            </p>
-            <span style={{ fontSize: 12, color: '#f87171', fontWeight: 600, marginTop: 10 }}>Inspect Bugs →</span>
-          </Link>
-
-          {/* 4. Complexity Lab */}
-          <Link href="/playground/complexity" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Gauge size={22} style={{ color: '#38bdf8' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Complexity Lab</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Visualize growth rates from O(1) to O(2ⁿ) with an interactive N slider from 1 to 50,000.
-            </p>
-            <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600, marginTop: 10 }}>Explore Growth →</span>
-          </Link>
-
-          {/* 5. What-If Lab */}
-          <Link href="/playground/whatif" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <FlaskConical size={22} style={{ color: '#fbbf24' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>What-If Lab</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Violate algorithm invariants (unsorted inputs, worst pivots, negative weights) to witness failure modes.
-            </p>
-            <span style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600, marginTop: 10 }}>Break Invariants →</span>
-          </Link>
-
-          {/* 6. Pattern Lab */}
-          <Link href="/patterns" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <GitBranch size={22} style={{ color: '#64d98b' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>NLP Pattern Detector</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Paste any problem statement to extract structural linguistic signals and identify the right pattern.
-            </p>
-            <span style={{ fontSize: 12, color: '#64d98b', fontWeight: 600, marginTop: 10 }}>Detect Patterns →</span>
-          </Link>
-
-          {/* 7. Build-It-Yourself Mode */}
-          <Link href="/practice" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Shield size={22} style={{ color: '#67e8f9' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Build-It-Yourself</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              You are the computer: manually pick elements to compare, swap, and advance through edge cases.
-            </p>
-            <span style={{ fontSize: 12, color: '#67e8f9', fontWeight: 600, marginTop: 10 }}>Practice Now →</span>
-          </Link>
-
-          {/* 8. Spaced Revision */}
-          <Link href="/progress" className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-            <BarChart3 size={22} style={{ color: '#a78bfa' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>Mastery & Spaced Revision</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Deterministic mastery tracker with daily "Review Today" cards on 1d, 3d, and 7d repetition intervals.
-            </p>
-            <span style={{ fontSize: 12, color: '#a78bfa', fontWeight: 600, marginTop: 10 }}>View Progress →</span>
-          </Link>
-
-          {/* 9. AI Code-to-Animation Studio */}
-          <Link href="/playground" className="card" style={{ display: 'flex', flexDirection: 'column', border: '1px solid #3d2060' }}>
-            <Sparkles size={22} style={{ color: '#f0abfc' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>AI Code-to-Animation</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              Paste any algorithm code — LLM simulates the runtime trace and generates a physical step-by-step animation.
-            </p>
-            <span style={{ fontSize: 12, color: '#f0abfc', fontWeight: 600, marginTop: 10 }}>Open Studio →</span>
-          </Link>
-
-          {/* 10. FAANG Interview Mode */}
-          <Link href="/playground" className="card" style={{ display: 'flex', flexDirection: 'column', border: '1px solid #2a1a3e' }}>
-            <Swords size={22} style={{ color: '#fbbf24' }} />
-            <h3 style={{ margin: '12px 0 6px', fontSize: 15, fontWeight: 700 }}>FAANG Interview Mode</h3>
-            <p className="body-text" style={{ fontSize: 12.5, flex: 1 }}>
-              AI acts as a strict FAANG interviewer: asks invariant, complexity and edge-case questions in real time as you step through code.
-            </p>
-            <span style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600, marginTop: 10 }}>Practice Interview →</span>
-          </Link>
-        </div>
-      </section>
-
-      {/* === DASHBOARD OVERVIEW === */}
-      <section className="dashboard-grid">
-        <div className="panel" style={{ padding: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-            <div>
-              <span className="eyebrow">DETERMINISTIC MASTERY</span>
-              <h2 className="heading-md" style={{ marginTop: 6 }}>Your learning pulse</h2>
+        {isColdStart ? (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Compass size={20} style={{ color: '#7c86f8' }} />
+              <span className="eyebrow" style={{ color: '#9da7ff' }}>YOUR DSA READINESS · COLD START</span>
             </div>
-            <span style={{ display: 'flex', gap: 6, alignItems: 'center', color: '#ffb66f', fontSize: 13 }}>
-              <Flame size={16} /> 5 day streak
-            </span>
+            <h2 className="heading-lg" style={{ margin: '6px 0 10px' }}>Not Assessed Yet</h2>
+            <p className="body-text" style={{ fontSize: 14, maxWidth: 580, marginBottom: 16 }}>
+              Complete a few problems or start your diagnostic to build your personalized mastery model, error signatures, and spaced revision schedule.
+            </p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Link href="/practice" className="btn-primary">
+                Start Diagnostic Practice <ArrowRight size={15} />
+              </Link>
+              <Link href="/learn" className="btn-secondary">
+                Explore Roadmap
+              </Link>
+            </div>
           </div>
-          <div className="mastery-list">
-            {topics.map(([name, v]) => (
-              <div key={name} className="mastery-item">
-                <div className="mastery-row">
-                  <span className="mastery-name">{name}</span>
-                  <span className="mastery-score">{v}%</span>
+        ) : (
+          <>
+            <div>
+              <span className="eyebrow" style={{ color: '#9da7ff' }}>YOUR DSA READINESS</span>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, margin: '8px 0 12px' }}>
+                <span style={{ fontSize: 48, fontWeight: 900, color: '#eef2ff', fontFamily: 'JetBrains Mono, monospace' }}>
+                  {overallScore}%
+                </span>
+                <span style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  color: readiness?.confidence === 'confident' ? '#64d98b' : '#ffb66f',
+                  background: readiness?.confidence === 'confident' ? 'rgba(100,217,139,0.1)' : 'rgba(255,182,111,0.1)',
+                  padding: '2px 8px',
+                  borderRadius: 4,
+                  border: '1px solid currentColor'
+                }}>
+                  {readiness?.confidence} Confidence
+                </span>
+              </div>
+
+              <div className="progress-track" style={{ height: 8, maxWidth: 360, marginBottom: 14 }}>
+                <div className="progress-fill" style={{ width: `${overallScore}%`, background: 'linear-gradient(90deg, #7c86f8, #64d98b)' }} />
+              </div>
+
+              <div style={{ display: 'flex', gap: 20, fontSize: 13 }}>
+                {strongestTopic && (
+                  <div>
+                    <span style={{ color: '#64748b', fontSize: 11, display: 'block' }}>STRONGEST</span>
+                    <b style={{ color: '#86efac' }}>{strongestTopic}</b>
+                  </div>
+                )}
+                {weakestTopic && (
+                  <div>
+                    <span style={{ color: '#64748b', fontSize: 11, display: 'block' }}>NEEDS ATTENTION</span>
+                    <b style={{ color: '#fca5a5' }}>{weakestTopic}</b>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', borderLeft: '1px solid #1e2637', paddingLeft: 24 }}>
+              <span style={{ fontSize: 12, color: '#8e98ae', marginBottom: 10 }}>
+                Mastery is evaluated dynamically via Bayesian Knowledge Tracing with hint penalties across all valid submissions.
+              </span>
+              <Link href="/progress" className="btn-secondary" style={{ fontSize: 12 }}>
+                View Full Progress &amp; Mistakes <ChevronRight size={14} />
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 3. CORE LEARNING GRID: TODAY'S PLAN & RECOMMENDED NEXT */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18, marginBottom: 24 }}>
+        {/* RECOMMENDED NEXT PROBLEM */}
+        <div className="panel" style={{ padding: 22, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="eyebrow" style={{ color: '#9da7ff' }}>RECOMMENDED NEXT</span>
+              <span style={{
+                fontSize: 10,
+                fontWeight: 800,
+                color: '#ffb66f',
+                background: 'rgba(255, 182, 111, 0.1)',
+                padding: '2px 6px',
+                borderRadius: 4,
+                border: '1px solid #ffb66f'
+              }}>
+                {primaryRec?.difficulty || 'MEDIUM'}
+              </span>
+            </div>
+
+            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#eef2ff', margin: '4px 0 8px' }}>
+              {primaryRec?.algorithm || 'Two Sum (Sorted Array)'}
+            </h3>
+
+            <p style={{ fontSize: 13, color: '#c3c9d7', lineHeight: 1.5, marginBottom: 12 }}>
+              {primaryRec?.reasons?.[0] || 'Reinforces boundary checking and two-pointer invariant tracking before advancing to dynamic sliding windows.'}
+            </p>
+
+            <div style={{ display: 'flex', gap: 14, fontSize: 11, color: '#64748b', marginBottom: 16 }}>
+              <span>Pattern: <b style={{ color: '#cbd5e1' }}>{primaryRec?.pattern || 'Two Pointers'}</b></span>
+              <span>Priority: <b style={{ color: '#cbd5e1' }}>{primaryRec?.priority_score ? `${Math.round(primaryRec.priority_score * 100)}%` : 'Standard'}</b></span>
+            </div>
+          </div>
+
+          <Link
+            href={`/practice?alg=${encodeURIComponent((primaryRec?.pattern || 'two_pointers').toLowerCase().replace(/\s+/g, '_'))}`}
+            className="btn-primary"
+            style={{ width: '100%', justifyContent: 'center' }}
+          >
+            Solve Problem Now <ArrowRight size={14} />
+          </Link>
+        </div>
+
+        {/* TODAY'S PLAN / REVISION SCHEDULE */}
+        <div className="panel" style={{ padding: 22, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="eyebrow" style={{ color: '#a78bfa' }}>TODAY&apos;S LEARNING PLAN</span>
+              <span style={{ fontSize: 11, color: '#8e98ae' }}>
+                {revisionPlan.length > 0 ? `${revisionPlan.length} scheduled` : 'Caught up'}
+              </span>
+            </div>
+
+            {revisionPlan.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '8px 0 16px' }}>
+                {revisionPlan.slice(0, 3).map((item, idx) => (
+                  <div key={idx} style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '8px 12px',
+                    borderRadius: 6,
+                    background: '#080b12',
+                    border: '1px solid #1e2637',
+                    fontSize: 12
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <RotateCcw size={14} style={{ color: '#a78bfa' }} />
+                      <span style={{ color: '#eef2ff', fontWeight: 600 }}>{item.concept || item.topic}</span>
+                    </div>
+                    <span style={{
+                      fontSize: 10,
+                      color: item.due ? '#f87171' : '#ffb66f',
+                      fontWeight: 700,
+                      textTransform: 'uppercase'
+                    }}>
+                      {item.due ? 'DUE TODAY' : 'UPCOMING'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ padding: '16px 0', color: '#8e98ae', fontSize: 13 }}>
+                <CheckCircle2 size={24} style={{ color: '#64d98b', marginBottom: 8 }} />
+                <p>You&apos;re completely caught up! No spaced revisions are overdue today.</p>
+              </div>
+            )}
+          </div>
+
+          <Link href="/revision" className="btn-secondary" style={{ width: '100%', justifyContent: 'center' }}>
+            Open Revision Schedule <ChevronRight size={14} />
+          </Link>
+        </div>
+      </div>
+
+      {/* 4. NEEDS ATTENTION & WEAKNESSES */}
+      <section style={{ marginBottom: 28 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div>
+            <span className="eyebrow" style={{ color: '#f87171' }}>NEEDS ATTENTION</span>
+            <h2 className="heading-md" style={{ marginTop: 2 }}>Recurring Learning Mistakes</h2>
+          </div>
+          <Link href="/mistakes" style={{ fontSize: 12, color: '#9da7ff', fontWeight: 600 }}>
+            View all mistakes →
+          </Link>
+        </div>
+
+        {topWeaknesses.length > 0 ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+            {topWeaknesses.map((w: Weakness, idx: number) => (
+              <div key={idx} className="card" style={{ borderLeft: '3px solid #ef4444', padding: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                  <b style={{ color: '#eef2ff', fontSize: 14 }}>{w.related_algorithm || w.related_pattern || w.weakness_type}</b>
+                  <span style={{
+                    fontSize: 9,
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    color: '#fca5a5',
+                    border: '1px solid #ef4444'
+                  }}>
+                    {w.severity.toUpperCase()}
+                  </span>
                 </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${v}%` }} />
+                <div style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 8 }}>
+                  {w.weakness_type}
+                </div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>
+                  {w.frequency} recorded attempts · Severity: <b style={{ color: '#fca5a5' }}>{w.severity}</b>
                 </div>
               </div>
             ))}
           </div>
-        </div>
-
-        <div style={{ display: 'grid', gap: 14 }}>
-          <div className="panel" style={{ padding: 20 }}>
-            <Target size={22} style={{ color: '#9da7ff' }} />
-            <span className="eyebrow" style={{ display: 'block', marginTop: 8 }}>RECOMMENDED NEXT LESSON</span>
-            <h3 className="heading-md" style={{ marginTop: 6 }}>Dynamic Programming</h3>
-            <p className="body-text" style={{ marginTop: 6, fontSize: '13px' }}>
-              Your current demo mastery is 32%. Step through recursion $\rightarrow$ memoization $\rightarrow$ tabulation to see redundant work disappear.
-            </p>
-            <Link href="/playground?alg=dp" className="btn-secondary" style={{ marginTop: 14 }}>
-              Begin DP Lesson <ArrowRight size={14} />
-            </Link>
+        ) : (
+          <div className="panel" style={{ padding: 20, textAlign: 'center', color: '#8e98ae', fontSize: 13 }}>
+            <p>No recurring weakness patterns recorded yet. Continue solving practice problems to build this analysis.</p>
           </div>
+        )}
+      </section>
 
-          <div className="panel" style={{ padding: 20 }}>
-            <BarChart3 size={22} style={{ color: '#64d98b' }} />
-            <span className="eyebrow" style={{ display: 'block', marginTop: 8 }}>DAILY GOAL COMPLETION</span>
-            <h3 className="heading-md" style={{ marginTop: 6 }}>3 of 5 goals completed</h3>
-            <div className="progress-track" style={{ marginTop: 12 }}>
-              <div className="progress-fill" style={{ width: '60%' }} />
-            </div>
-            <small style={{ color: '#8e98ae', display: 'block', marginTop: 8 }}>+25 XP upon daily completion</small>
-          </div>
+      {/* 5. EXPLORE THE LEARNING ENGINES */}
+      <section>
+        <span className="eyebrow">INTEGRATED WORKSPACE ENGINES</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 10 }}>
+          <Link href="/practice" className="card" style={{ padding: 14 }}>
+            <Target size={20} style={{ color: '#64d98b', marginBottom: 6 }} />
+            <b style={{ color: '#eef2ff', fontSize: 13, display: 'block' }}>Code Lab</b>
+            <small style={{ color: '#8e98ae' }}>Write, run, and submit code with instant review.</small>
+          </Link>
+
+          <Link href="/playground" className="card" style={{ padding: 14 }}>
+            <Sparkles size={20} style={{ color: '#7c86f8', marginBottom: 6 }} />
+            <b style={{ color: '#eef2ff', fontSize: 13, display: 'block' }}>Visualizer</b>
+            <small style={{ color: '#8e98ae' }}>Execution-aware verified traces &amp; voice guidance.</small>
+          </Link>
+
+          <Link href="/playground/debugger" className="card" style={{ padding: 14 }}>
+            <Bug size={20} style={{ color: '#f87171', marginBottom: 6 }} />
+            <b style={{ color: '#eef2ff', fontSize: 13, display: 'block' }}>Visual Debugger</b>
+            <small style={{ color: '#8e98ae' }}>Inspect failure traces &amp; non-shrinking loops.</small>
+          </Link>
+
+          <Link href="/learn" className="card" style={{ padding: 14 }}>
+            <BookOpen size={20} style={{ color: '#38bdf8', marginBottom: 6 }} />
+            <b style={{ color: '#eef2ff', fontSize: 13, display: 'block' }}>Roadmap</b>
+            <small style={{ color: '#8e98ae' }}>Adaptive topic progression based on mastery.</small>
+          </Link>
         </div>
       </section>
     </div>

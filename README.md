@@ -1,19 +1,68 @@
 # AlgoMentor AI
-### Visual • Interactive • Voice-Guided • Adaptive DSA Learning Platform
+### Personal AI DSA Mentor & Interactive Engineering Platform
 
-AlgoMentor AI is an interactive Data Structures & Algorithms (DSA) engineering platform that synchronizes algorithm animations, source code execution, live variable tracking, and browser-native voice narration. Students can predict algorithm steps, debug boundary failures visually, compare brute-force against optimized alternatives, recognize DSA patterns with NLP analysis, and receive contextual Socratic AI guidance with deterministic mastery tracking.
+AlgoMentor AI is an adaptive AI-powered DSA mentor that executes student code, detects why it fails, visualizes how it runs, remembers recurring mistakes, and recommends what the student should learn next.
 
 ---
 
-## What AlgoMentor AI Does Differently
+## The Complete Adaptive Learning Loop
 
-AlgoMentor AI answers:
-- **What is happening?** Dynamic physical animations (e.g. pointer movements, search space halving, call stacks, table updates).
-- **Why is it happening?** Synchronized code line highlighting, live variable state, and voice narration explaining the invariant.
-- **What happens next?** Prediction mode pauses at key educational steps and asks what the algorithm should do next.
-- **Why did my algorithm fail?** Visual Debugger pinpoints non-progress, boundary mistakes, and infinite loops.
-- **How can I optimize it?** Side-by-side space-time trade-off comparisons (e.g. $O(n^2)$ vs $O(n)$ Hash Map).
-- **Which DSA pattern should I recognize?** NLP Pattern Detector extracts linguistic and structural signals from problem statements.
+```
+ASSESS
+  ↓
+LEARN (Roadmap & Concepts)
+  ↓
+PRACTICE (Code Lab: Python, C++, Java)
+  ↓
+EXECUTION & TEST SUITE
+  ↓
+┌──────────────────────────────────────────────┐
+│                                              │
+PASS                                          FAIL
+│                                              │
+↓                                              ↓
+🟢 VERIFIED TRACE                          🔴 FAILURE TRACE
+│                                              │
+└───────────────────────┬──────────────────────┘
+                        ↓
+                    REFLECTION
+                        ↓
+                  MISTAKE MEMORY (Pattern Fingerprinting)
+                        ↓
+                 MASTERY TRACKING (Bayesian Knowledge Tracing)
+                        ↓
+                 WEAKNESS PROFILE & REVISION
+                        ↓
+                 PRACTICE NEXT RECOMMENDATION
+```
+
+---
+
+## Core System Architecture (Phases 1–3 Integrated)
+
+### Phase 1 — Student Code Intelligence
+- **Multi-Language Execution**: Isolated Python runtime and verified C++ and Java runners.
+- **Automated Test Suite**: Evaluates standard and tricky edge cases without fake percentage estimations.
+- **Error Classifier**: Diagnoses boundary slips, off-by-one errors, infinite loops, and timeout causes.
+- **Complexity Analyzer**: Determines Big-$O$ Time and Auxiliary Space bounds based on loop hierarchy and operation counts.
+- **Pattern Recognition**: Classifies algorithmic patterns (Sliding Window, Two Pointers, Binary Search, DP) with confidence metrics.
+- **Deterministic Review**: Multi-criteria scoring (Correctness, Efficiency, Code Quality, Edge Cases, Pattern Usage) mapped out of 100.
+
+### Phase 2 — Personal AI Mentor
+- **Mistake Memory**: Fingerprints chronic error keys across valid student attempts.
+- **Bayesian Knowledge Tracing (BKT)**: Dynamically updates latent mastery probabilities $P(L_t)$ with penalty discounts for hint assistance.
+- **DSA Readiness Score**: Real 0–100% calculation based on topic coverage, core mastery, independence rate, and revision retention. Cold-start profiles honestly report "Not Assessed" rather than arbitrary 0%.
+- **Adaptive Roadmap & Recommendations**: Suggests next challenges specifically targeting active weaknesses with plain-English rationales.
+- **Spaced Revision**: Schedules reviews on spaced repetition intervals (1d, 3d, 7d) to consolidate conceptual retention.
+
+### Phase 3 — Execution-Aware Visualization & Intelligent Debugging
+- **Three Explicit Trace Modes**:
+  - `🟢 VERIFIED TRACE`: State captured genuinely from sandbox execution.
+  - `✨ AI SIMULATION`: Structural inference designated clearly when code was not run.
+  - `🔴 FAILURE TRACE`: Pinpoints non-progress, loop stalls, or invalid invariants.
+- **C++ Array Insertion Verification**: Accurately tracks step-by-step right-to-left shifting (`50 -> idx 5`, `40 -> idx 4`, `30 -> idx 3`), direct placement (`25 at idx 2`), size expansion (`n = 6`), and flags forward-shift overwrites as `⚠ VALUE LOST`.
+- **Intelligent Debugger**: Identifies Binary Search `left = mid` infinite loop stalls (`⚠ SEARCH SPACE DID NOT SHRINK`) with Socratic hints.
+- **Visualization Modes**: Standard, Detailed (Read/Write indicators), Memory (conceptual 4-byte addresses), and Debug (invariant analysis).
 
 ---
 
