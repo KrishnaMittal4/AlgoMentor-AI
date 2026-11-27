@@ -1,0 +1,12 @@
+[
+  {
+    "weakness_type": "sliding_window_pattern",
+    "related_algorithm": null,
+    "related_pattern": "Sliding Window",
+    "related_concept": null,
+    "frequency": 2,
+    "severity": "low",
+    "last_occurrence": "2026-11-27T08:11:54.905853",
+    "supporting_event_ids": []
+  }
+]

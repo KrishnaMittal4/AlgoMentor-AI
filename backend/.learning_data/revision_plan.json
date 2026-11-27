@@ -1,0 +1,29 @@
+[
+  {
+    "topic": "Sliding Window",
+    "concept": null,
+    "estimated_minutes": 10,
+    "mastery_pct": 16.44,
+    "reason": "Low mastery at 16%",
+    "due": false,
+    "action": "practice"
+  },
+  {
+    "topic": "2-Element Window Sum",
+    "concept": null,
+    "estimated_minutes": 10,
+    "mastery_pct": 16.44,
+    "reason": "Low mastery at 16%",
+    "due": false,
+    "action": "practice"
+  },
+  {
+    "topic": "Sliding Window Pattern",
+    "concept": null,
+    "estimated_minutes": 5,
+    "mastery_pct": 8.26,
+    "reason": "Pattern mastery below target",
+    "due": false,
+    "action": "practice"
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "event_type": "PRACTICE_FAILURE",
+    "algorithm": "sliding_window",
+    "pattern": "Sliding Window",
+    "concept": null,
+    "difficulty": "easy",
+    "outcome": "failure",
+    "hints_used": 0,
+    "error_category": null,
+    "score": 0.6666666666666666,
+    "source_feature": "practice_cpp",
+    "timestamp": "2026-11-27T07:28:39.643398",
+    "session_id": "anonymous",
+    "metadata": {}
+  },
+  {
+    "event_type": "PATTERN_INCORRECT",
+    "algorithm": "2-element_window_sum",
+    "pattern": "Sliding Window",
+    "concept": "pattern_recognition",
+    "difficulty": "medium",
+    "outcome": "failure",
+    "hints_used": 0,
+    "error_category": null,
+    "score": 0.0,
+    "source_feature": "pattern_drill",
+    "timestamp": "2026-11-27T08:11:54.905853",
+    "session_id": "anonymous",
+    "metadata": {}
+  }
+]

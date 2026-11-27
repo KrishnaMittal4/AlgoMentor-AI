@@ -1,0 +1,38 @@
+[
+  {
+    "algorithm": null,
+    "pattern": "Sliding Window",
+    "concept": null,
+    "activity_type": "practice",
+    "difficulty": "easy",
+    "priority_score": 0.451,
+    "reasons": [
+      "Mastery at 8% \u2014 below target"
+    ],
+    "mastery_snapshot": 8.26
+  },
+  {
+    "algorithm": "sliding_window",
+    "pattern": null,
+    "concept": null,
+    "activity_type": "practice",
+    "difficulty": "easy",
+    "priority_score": 0.363,
+    "reasons": [
+      "Mastery at 16% \u2014 below target"
+    ],
+    "mastery_snapshot": 16.44
+  },
+  {
+    "algorithm": "2-element_window_sum",
+    "pattern": null,
+    "concept": null,
+    "activity_type": "practice",
+    "difficulty": "easy",
+    "priority_score": 0.323,
+    "reasons": [
+      "Mastery at 16% \u2014 below target"
+    ],
+    "mastery_snapshot": 16.44
+  }
+]

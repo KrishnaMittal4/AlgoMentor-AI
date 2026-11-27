@@ -1,0 +1,872 @@
+'use client';
+
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
+import { AlertCircle, CheckCircle2, Code2, Lightbulb, Loader2, Play, Sparkles, Target, Volume2, VolumeX, XCircle } from 'lucide-react';
+import { api, ApiError } from '../../lib/api';
+import { normalizeTrace } from '../../lib/trace-events';
+import { saveExecutionSession } from '../../lib/execution-session';
+import { learningStore } from '../../lib/learningStore';
+import { speakText, cancelNarration } from '../../lib/voice';
+import { ALL_PATTERNS, QUESTION_BANK, QuestionItem, TestCase } from '../../lib/questionBank';
+
+type Step = {
+  step: number;
+  line: number;
+  type: string;
+  array: number[];
+  vars: Record<string, unknown>;
+  message: string;
+  condition?: { expression?: string; result?: boolean };
+};
+
+type Trace = {
+  algorithm_name: string;
+  language: string;
+  steps: Step[];
+  provider_used: string;
+  explanation_summary: string;
+  trace_exactness?: string;
+  terminated?: boolean;
+  trace_notice?: string | null;
+  stdout?: string[];
+  runtime_ms?: number | null;
+};
+
+type TestResult = {
+  label: string;
+  input: string;
+  expected: number[];
+  isEdge?: boolean;
+  passed: boolean | null;
+  verdict: 'Accepted' | 'Wrong Answer' | 'Time Limit Exceeded' | 'Runtime Error' | 'Compile Error';
+  runtimeMs?: number | null;
+  actual?: number[];
+  error?: string;
+};
+
+type CppCompileResult = {
+  compiled: boolean;
+  verdict: string;
+  compile_error?: string | null;
+  stdout: string[];
+  stderr: string;
+  final_array: number[];
+  return_value?: number | null;
+  runtime_ms: number;
+  provider_used: string;
+};
+
+function checkTestCase(trace: Trace, tc: TestCase, challengeId: string): boolean {
+  if (trace.trace_exactness !== 'exact_runtime' || trace.terminated === false) return false;
+  const finalStep = trace.steps[trace.steps.length - 1];
+  if (!finalStep) return false;
+  if (challengeId === 'bs-standard') {
+    const found = trace.steps.some(s => s.type === 'found');
+    return tc.expectFound === false ? !found : found;
+  }
+  return JSON.stringify(finalStep.array) === JSON.stringify(tc.expected);
+}
+
+function PracticeContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const patternParam = searchParams.get('pattern');
+
+  const [selectedPattern, setSelectedPattern] = useState<string>('All');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
+  const [searchText, setSearchText] = useState('');
+  const [blankMode, setBlankMode] = useState(false);
+  const [solvedIds, setSolvedIds] = useState<string[]>([]);
+  const [masteryDelta, setMasteryDelta] = useState<{ label: string; before: number; after: number } | null>(null);
+  const [customInput, setCustomInput] = useState('');
+  const [customTarget, setCustomTarget] = useState('');
+  const [challenge, setChallenge] = useState<QuestionItem>(QUESTION_BANK[0]);
+  const [language, setLanguage] = useState<'cpp' | 'python'>('python');
+  const [code, setCode] = useState(QUESTION_BANK[0].python);
+  const [trace, setTrace] = useState<Trace | null>(null);
+  const [testResults, setTestResults] = useState<TestResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintText, setHintText] = useState<string | null>(null);
+  const [hintLevelLabel, setHintLevelLabel] = useState<string | null>(null);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [counterexample, setCounterexample] = useState<{ found: boolean; input?: string; reason: string } | null>(null);
+  const [nlpFeedback, setNlpFeedback] = useState<{
+    strengths: string[];
+    mistakes: string[];
+    explanation: string;
+    next_step: string;
+    voice_summary: string;
+    complexity_explanation?: { time_complexity: string; space_complexity: string; explanation: string } | null;
+  } | null>(null);
+
+  const visibleChallenges = useMemo(
+    () =>
+      QUESTION_BANK.filter(q => {
+        if (selectedPattern !== 'All' && q.pattern !== selectedPattern) return false;
+        if (selectedDifficulty !== 'all' && q.difficulty !== selectedDifficulty) return false;
+        if (searchText.trim() && !q.name.toLowerCase().includes(searchText.toLowerCase()) && !q.prompt.toLowerCase().includes(searchText.toLowerCase())) return false;
+        return true;
+      }),
+    [selectedPattern, selectedDifficulty, searchText]
+  );
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('algomentor_solved_ids');
+      if (saved) setSolvedIds(JSON.parse(saved));
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    if (!patternParam) return;
+    const matchedPat = ALL_PATTERNS.find(
+      p => p.toLowerCase().includes(patternParam.toLowerCase()) || patternParam.toLowerCase().includes(p.toLowerCase())
+    );
+    if (matchedPat) {
+      setSelectedPattern(matchedPat);
+      const first = QUESTION_BANK.find(q => q.pattern === matchedPat);
+      if (first) {
+        setChallenge(first);
+        setCode(language === 'cpp' ? first.cpp : first.python);
+        setTrace(null);
+        setTestResults([]);
+        setHintText(null);
+        setHintsUsed(0);
+      }
+    }
+  }, [patternParam, language]);
+
+  const finalStep = trace?.steps[trace.steps.length - 1];
+
+  const status = useMemo<'pass' | 'edge_fail' | 'review' | 'unverified' | null>(() => {
+    if (testResults.length > 0) {
+      const stdPassed = testResults.filter(r => !r.isEdge).every(r => r.passed);
+      const allPassed = testResults.every(r => r.passed);
+      if (allPassed) return 'pass';
+      if (stdPassed) return 'edge_fail';
+      return 'review';
+    }
+    if (!trace || !finalStep) return null;
+    if (trace.trace_exactness !== 'exact_runtime') return 'unverified';
+    if (trace.terminated === false) return 'review';
+    const ok =
+      challenge.id === 'bs-standard'
+        ? trace.steps.some(s => s.type === 'found')
+        : JSON.stringify(finalStep.array) === JSON.stringify(challenge.expected);
+    return ok ? 'pass' : 'review';
+  }, [trace, finalStep, challenge, testResults]);
+
+  const getStarter = (c: QuestionItem, lang: 'cpp' | 'python', isBlank: boolean) => {
+    if (!isBlank) return lang === 'cpp' ? c.cpp : c.python;
+    return lang === 'python'
+      ? `def solve(arr${c.target !== undefined ? `, target=${c.target}` : ''}):\n    # Write your ${c.pattern} solution here\n    return arr`
+      : `#include <vector>\nusing namespace std;\nvoid solve(vector<int>& arr){\n    // Write your ${c.pattern} solution here\n}`;
+  };
+
+  const choose = (c: QuestionItem) => {
+    setChallenge(c);
+    setCode(getStarter(c, language, blankMode));
+    setTrace(null);
+    setTestResults([]);
+    setError(null);
+    setHintText(null);
+    setHintsUsed(0);
+    setMasteryDelta(null);
+  };
+
+  const switchLang = (l: 'cpp' | 'python') => {
+    setLanguage(l);
+    setCode(getStarter(challenge, l, blankMode));
+    setTrace(null);
+    setTestResults([]);
+    setError(null);
+  };
+
+  const requestHint = async () => {
+    setHintLoading(true);
+    const nextHints = Math.min(5, hintsUsed + 1);
+    setHintsUsed(nextHints);
+    try {
+      const res = await api<{ hint_level: number; level_label: string; hint: string }>('/api/mentor/hint', {
+        method: 'POST',
+        body: JSON.stringify({
+          algorithm: challenge.algorithm,
+          pattern: challenge.pattern,
+          hint_level: nextHints,
+          code,
+          reveal_solution: nextHints === 5,
+        }),
+      });
+      setHintLevelLabel(res.level_label);
+      setHintText(res.hint);
+    } catch {
+      setHintLevelLabel(`Level ${nextHints}`);
+      setHintText(`Think about the ${challenge.pattern} invariant for ${challenge.name} and test edge cases like 1-element inputs.`);
+    } finally {
+      setHintLoading(false);
+      learningStore
+        .submitEvent({
+          event_type: 'HINT_USED',
+          algorithm: challenge.algorithm.toLowerCase().replace(/\s+/g, '_'),
+          pattern: challenge.pattern,
+          difficulty: challenge.difficulty,
+          hints_used: nextHints,
+          outcome: 'partial',
+          source_feature: 'practice',
+        })
+        .catch(() => {});
+    }
+  };
+
+  const run = async () => {
+    setLoading(true);
+    setError(null);
+    setTrace(null);
+    setTestResults([]);
+
+    try {
+      const primary = await api<Trace>('/api/ai/visualize-code', {
+        method: 'POST',
+        body: JSON.stringify({
+          code,
+          language,
+          input_data: challenge.input,
+          target: challenge.target,
+          algorithm_name: challenge.algorithm,
+        }),
+      });
+      setTrace(primary);
+      saveExecutionSession({
+        language,
+        code,
+        input: challenge.input,
+        target: challenge.target,
+        trace: { ...primary, events: normalizeTrace(primary.steps) },
+        selectedStep: 0,
+        source: 'practice',
+      });
+
+      if (language === 'cpp') {
+        const cppResults: TestResult[] = [];
+        for (const tc of challenge.testCases) {
+          try {
+            const cRes = await api<CppCompileResult>('/api/ai/compile-cpp', {
+              method: 'POST',
+              body: JSON.stringify({ code, input_data: tc.input, target: tc.target }),
+            });
+            if (!cRes.compiled) {
+              cppResults.push({
+                label: tc.label,
+                input: tc.input,
+                expected: tc.expected,
+                isEdge: tc.isEdge,
+                passed: false,
+                verdict: 'Compile Error',
+                runtimeMs: cRes.runtime_ms,
+                error: cRes.compile_error || 'Compilation failed',
+              });
+              break;
+            }
+            const ok =
+              cRes.verdict === 'Executed' &&
+              (challenge.id === 'bs-standard'
+                ? tc.expectFound === false
+                  ? cRes.return_value === -1
+                  : typeof cRes.return_value === 'number' && cRes.return_value >= 0
+                : JSON.stringify(cRes.final_array) === JSON.stringify(tc.expected));
+            const verdict: TestResult['verdict'] =
+              cRes.verdict === 'Time Limit Exceeded'
+                ? 'Time Limit Exceeded'
+                : cRes.verdict === 'Runtime Error'
+                ? 'Runtime Error'
+                : ok
+                ? 'Accepted'
+                : 'Wrong Answer';
+            cppResults.push({
+              label: tc.label,
+              input: tc.input,
+              expected: tc.expected,
+              isEdge: tc.isEdge,
+              passed: ok,
+              verdict,
+              runtimeMs: cRes.runtime_ms,
+              actual: cRes.final_array,
+              error: cRes.stderr || undefined,
+            });
+          } catch (err) {
+            cppResults.push({
+              label: tc.label,
+              input: tc.input,
+              expected: tc.expected,
+              isEdge: tc.isEdge,
+              passed: false,
+              verdict: 'Runtime Error',
+              error: err instanceof Error ? err.message : 'Compiler unavailable',
+            });
+          }
+        }
+        setTestResults(cppResults);
+        const stdPassed = cppResults.filter(r => !r.isEdge).every(r => r.passed);
+        const allPassed = cppResults.length > 0 && cppResults.every(r => r.passed);
+        const eventType = allPassed ? 'PRACTICE_SUCCESS' : stdPassed ? 'EDGE_CASE_FAILURE' : 'PRACTICE_FAILURE';
+        learningStore
+          .submitEvent({
+            event_type: eventType,
+            algorithm: challenge.algorithm.toLowerCase().replace(/\s+/g, '_'),
+            pattern: challenge.pattern,
+            concept: eventType === 'EDGE_CASE_FAILURE' ? 'edge_case_reasoning' : undefined,
+            difficulty: challenge.difficulty,
+            hints_used: hintsUsed,
+            outcome: allPassed ? 'success' : 'failure',
+            score: cppResults.filter(r => r.passed).length / Math.max(1, cppResults.length),
+            source_feature: 'practice_cpp',
+          })
+          .catch(() => {});
+        return;
+      }
+
+      if (primary.trace_exactness !== 'exact_runtime') {
+        return;
+      }
+
+      const results: TestResult[] = [];
+      for (let i = 0; i < challenge.testCases.length; i++) {
+        const tc = challenge.testCases[i];
+        if (i === 0 && tc.input === challenge.input && tc.target === challenge.target) {
+          const ok = checkTestCase(primary, tc, challenge.id);
+          const v: TestResult['verdict'] = ok
+            ? 'Accepted'
+            : primary.terminated === false && /did not finish|timeout/i.test(primary.trace_notice || '')
+            ? 'Time Limit Exceeded'
+            : primary.terminated === false
+            ? 'Runtime Error'
+            : 'Wrong Answer';
+          results.push({
+            label: tc.label,
+            input: tc.input,
+            expected: tc.expected,
+            isEdge: tc.isEdge,
+            passed: ok,
+            verdict: v,
+            runtimeMs: primary.runtime_ms,
+            actual: primary.steps[primary.steps.length - 1]?.array,
+          });
+          continue;
+        }
+        try {
+          const tcTrace = await api<Trace>('/api/ai/visualize-code', {
+            method: 'POST',
+            body: JSON.stringify({
+              code,
+              language,
+              input_data: tc.input,
+              target: tc.target,
+              algorithm_name: challenge.algorithm,
+            }),
+          });
+          const ok = checkTestCase(tcTrace, tc, challenge.id);
+          const v: TestResult['verdict'] = ok
+            ? 'Accepted'
+            : tcTrace.terminated === false && /did not finish|timeout/i.test(tcTrace.trace_notice || '')
+            ? 'Time Limit Exceeded'
+            : tcTrace.terminated === false
+            ? 'Runtime Error'
+            : 'Wrong Answer';
+          results.push({
+            label: tc.label,
+            input: tc.input,
+            expected: tc.expected,
+            isEdge: tc.isEdge,
+            passed: ok,
+            verdict: v,
+            runtimeMs: tcTrace.runtime_ms,
+            actual: tcTrace.steps[tcTrace.steps.length - 1]?.array,
+          });
+        } catch (err) {
+          results.push({
+            label: tc.label,
+            input: tc.input,
+            expected: tc.expected,
+            isEdge: tc.isEdge,
+            passed: false,
+            verdict: 'Runtime Error',
+            error: err instanceof Error ? err.message : 'Execution error',
+          });
+        }
+      }
+      setTestResults(results);
+
+      const stdPassed = results.filter(r => !r.isEdge).every(r => r.passed);
+      const allPassed = results.every(r => r.passed);
+      const eventType = allPassed
+        ? 'PRACTICE_SUCCESS'
+        : stdPassed
+        ? 'EDGE_CASE_FAILURE'
+        : 'PRACTICE_FAILURE';
+
+      const patKey = `pattern:${challenge.pattern}`;
+      const beforeMastery = Math.round(learningStore.getMasteryForKey(patKey));
+      if (allPassed && !solvedIds.includes(challenge.id)) {
+        const nextSolved = [...solvedIds, challenge.id];
+        setSolvedIds(nextSolved);
+        try { localStorage.setItem('algomentor_solved_ids', JSON.stringify(nextSolved)); } catch { /* ignore */ }
+      }
+
+      learningStore
+        .submitEvent({
+          event_type: eventType,
+          algorithm: challenge.algorithm.toLowerCase().replace(/\s+/g, '_'),
+          pattern: challenge.pattern,
+          concept: eventType === 'EDGE_CASE_FAILURE' ? 'edge_case_reasoning' : undefined,
+          difficulty: challenge.difficulty,
+          hints_used: hintsUsed,
+          outcome: allPassed ? 'success' : 'failure',
+          score: results.filter(r => r.passed).length / Math.max(1, results.length),
+          source_feature: 'practice',
+        })
+        .then(res => {
+          const after = res?.updated_mastery?.[patKey];
+          if (typeof after === 'number') {
+            setMasteryDelta({ label: challenge.pattern, before: beforeMastery, after: Math.round(after) });
+          }
+        })
+        .catch(() => {});
+
+      api<any>('/api/mentor/feedback', {
+        method: 'POST',
+        body: JSON.stringify({
+          question: challenge.prompt,
+          code,
+          language,
+          algorithm: challenge.algorithm,
+          verdict: allPassed ? 'Accepted' : stdPassed ? 'Edge Case Failure' : 'Wrong Answer',
+          error_message: results.find(r => !r.passed)?.error,
+          hint_level: Math.max(1, hintsUsed),
+          difficulty: challenge.difficulty,
+        }),
+      })
+        .then(fb => setNlpFeedback(fb))
+        .catch(() => {});
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 422
+          ? e.message
+          : `Could not run your solution: ${e instanceof Error ? e.message : 'unknown error'}. Make sure the backend is running.`
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <header style={{ marginBottom: 18 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Target size={24} style={{ color: '#7c86f8' }} />
+          <span className="eyebrow">ALL {ALL_PATTERNS.length} PATTERNS • {QUESTION_BANK.length} CHALLENGES • LIVE ANIMATION</span>
+        </div>
+        <h1 className="heading-xl" style={{ margin: '8px 0 6px' }}>Practice Lab</h1>
+        <p className="body-text">
+          Filter any DSA pattern (5 challenges each), run multi-test verification, and animate your exact execution trace in the Playground.
+        </p>
+      </header>
+
+      {/* All Pattern Filter Pills */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 18 }}>
+        <button
+          className={selectedPattern === 'All' ? 'btn-primary' : 'btn-secondary'}
+          style={{ fontSize: 11, padding: '6px 11px' }}
+          onClick={() => setSelectedPattern('All')}
+        >
+          All ({QUESTION_BANK.length})
+        </button>
+        {ALL_PATTERNS.map(pat => {
+          const count = QUESTION_BANK.filter(q => q.pattern === pat).length;
+          return (
+            <button
+              key={pat}
+              className={selectedPattern === pat ? 'btn-primary' : 'btn-secondary'}
+              style={{ fontSize: 11, padding: '6px 11px' }}
+              onClick={() => {
+                setSelectedPattern(pat);
+                const first = QUESTION_BANK.find(q => q.pattern === pat);
+                if (first) choose(first);
+              }}
+            >
+              {pat} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
+        <aside className="panel" style={{ padding: 16, maxHeight: '78vh', overflowY: 'auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="eyebrow">CHALLENGES ({visibleChallenges.length})</span>
+            <span style={{ fontSize: 11, color: '#64d98b' }}>{solvedIds.length}/{QUESTION_BANK.length} solved</span>
+          </div>
+          <input
+            value={searchText}
+            onChange={e => setSearchText(e.target.value)}
+            placeholder="Search challenges..."
+            style={{ width: '100%', marginBottom: 8, padding: '7px 10px', borderRadius: 6, background: '#080b12', border: '1px solid #1e2637', color: '#eef2ff', fontSize: 12 }}
+          />
+          <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+            {(['all', 'easy', 'medium', 'hard'] as const).map(d => (
+              <button key={d} className={selectedDifficulty === d ? 'btn-primary' : 'btn-secondary'} style={{ fontSize: 10, padding: '4px 8px', textTransform: 'capitalize' }} onClick={() => setSelectedDifficulty(d)}>
+                {d}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+            <AnimatePresence mode="popLayout">
+              {visibleChallenges.map(c => (
+                <motion.button
+                  key={c.id}
+                  layout
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                  className="card"
+                  onClick={() => choose(c)}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    borderColor: challenge.id === c.id ? '#7c86f8' : '#1e2637',
+                    background: challenge.id === c.id ? 'rgba(124,134,248,0.08)' : undefined,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <b style={{ color: '#eef2ff', fontSize: 13 }}>
+                      {solvedIds.includes(c.id) && <span style={{ color: '#64d98b', marginRight: 5 }}>✓</span>}
+                      {c.name}
+                    </b>
+                    <span style={{ fontSize: 10, color: '#9da7ff', background: 'rgba(124,134,248,0.12)', padding: '2px 6px', borderRadius: 4, flexShrink: 0 }}>
+                      {c.difficulty}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: '#64d98b', marginTop: 3 }}>{c.pattern}</div>
+                  <p style={{ fontSize: 11, color: '#8e98ae', margin: '4px 0 0' }}>{c.prompt}</p>
+                </motion.button>
+              ))}
+            </AnimatePresence>
+          </div>
+        </aside>
+
+        <main style={{ display: 'grid', gap: 16 }}>
+          <motion.div
+            key={challenge.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="panel"
+            style={{ padding: 18 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+              <div>
+                <span className="eyebrow">
+                  {challenge.name} · {challenge.pattern} · {challenge.difficulty.toUpperCase()}
+                </span>
+                <p className="body-text" style={{ fontSize: 13 }}>
+                  {challenge.prompt} Input: [{challenge.input}] {challenge.target !== undefined ? `• target ${challenge.target}` : ''}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  className="btn-secondary"
+                  style={{ fontSize: 11, borderColor: blankMode ? '#fbbf24' : '#1e2637', color: blankMode ? '#fde68a' : undefined }}
+                  onClick={() => {
+                    const next = !blankMode;
+                    setBlankMode(next);
+                    setCode(getStarter(challenge, language, next));
+                  }}
+                >
+                  {blankMode ? 'Show Reference' : 'Start Blank'}
+                </button>
+                {(['python', 'cpp'] as const).map(l => (
+                  <button
+                    key={l}
+                    className="btn-secondary"
+                    onClick={() => switchLang(l)}
+                    style={{ borderColor: language === l ? '#7c86f8' : '#1e2637' }}
+                  >
+                    {l === 'cpp' ? 'C++' : 'Python'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              value={code}
+              onChange={e => setCode(e.target.value)}
+              rows={14}
+              spellCheck={false}
+              style={{
+                width: '100%',
+                background: '#080b12',
+                border: '1px solid #1e2637',
+                borderRadius: 8,
+                color: '#d8deee',
+                fontFamily: 'JetBrains Mono, monospace',
+                fontSize: 12,
+                padding: 14,
+                resize: 'vertical',
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <button className="btn-primary" onClick={run} disabled={loading}>
+                {loading ? <Loader2 size={15} /> : <Play size={15} />}{' '}
+                {loading ? 'Running Test Suite...' : `Run & Trace (${challenge.testCases.length} tests)`}
+              </button>
+              <button className="btn-secondary" onClick={requestHint} disabled={hintLoading}>
+                <Lightbulb size={15} style={{ color: '#fbbf24' }} />{' '}
+                {hintLoading ? 'Thinking...' : `Get Socratic Hint${hintsUsed > 0 ? ` (${hintsUsed})` : ''}`}
+              </button>
+              {language === 'python' && (
+                <button
+                  className="btn-secondary"
+                  onClick={async () => {
+                    try {
+                      const ce = await api<{ found: boolean; input?: string; reason: string }>('/api/judge/counterexample', {
+                        method: 'POST',
+                        body: JSON.stringify({ code, problem_id: challenge.id }),
+                      });
+                      setCounterexample(ce);
+                      if (ce.found && ce.input) {
+                        saveExecutionSession({
+                          language: 'python',
+                          code,
+                          input: ce.input,
+                          target: challenge.target,
+                          trace: { algorithm_name: challenge.algorithm, language: 'python', steps: [], provider_used: 'counterexample', explanation_summary: ce.reason, events: [] },
+                          selectedStep: 0,
+                          source: 'practice',
+                        });
+                      }
+                    } catch { /* ignore */ }
+                  }}
+                >
+                  Find Counterexample
+                </button>
+              )}
+            </div>
+            {/* Custom Test Input */}
+            <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+              <input
+                value={customInput}
+                onChange={e => setCustomInput(e.target.value)}
+                placeholder={`Custom input (e.g. ${challenge.input})`}
+                style={{ flex: 1, minWidth: 180, background: '#080b12', border: '1px solid #1e2637', borderRadius: 6, color: '#eef2ff', padding: '6px 10px', fontSize: 11 }}
+              />
+              {challenge.target !== undefined && (
+                <input
+                  value={customTarget}
+                  onChange={e => setCustomTarget(e.target.value)}
+                  placeholder={`Target (${challenge.target})`}
+                  style={{ width: 95, background: '#080b12', border: '1px solid #1e2637', borderRadius: 6, color: '#eef2ff', padding: '6px 10px', fontSize: 11 }}
+                />
+              )}
+              <button
+                className="btn-secondary"
+                style={{ fontSize: 11 }}
+                onClick={async () => {
+                  if (!customInput.trim()) return;
+                  try {
+                    const t = await api<Trace>('/api/ai/visualize-code', {
+                      method: 'POST',
+                      body: JSON.stringify({ code, language, input_data: customInput, target: customTarget ? Number(customTarget) : challenge.target, algorithm_name: challenge.algorithm }),
+                    });
+                    setTrace(t);
+                  } catch { /* ignore */ }
+                }}
+              >
+                Run Custom Input
+              </button>
+            </div>
+            {masteryDelta && (
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'rgba(100,217,139,0.08)', border: '1px solid #275747', fontSize: 12, color: '#86efac' }}>
+                <b>LangGraph Mastery Update:</b> {masteryDelta.label} {masteryDelta.before}% → {masteryDelta.after}%
+              </div>
+            )}
+            {counterexample && (
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, border: `1px solid ${counterexample.found ? '#f87171' : '#275747'}`, background: counterexample.found ? 'rgba(248,113,113,0.06)' : 'rgba(100,217,139,0.06)', fontSize: 12, color: counterexample.found ? '#fecaca' : '#86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span>{counterexample.reason}</span>
+                {counterexample.found && (
+                  <button className="btn-secondary" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => router.push('/playground/debugger')}>
+                    Debug Failing Input →
+                  </button>
+                )}
+              </div>
+            )}
+
+            {hintText && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                style={{ marginTop: 12, padding: 12, border: '1px solid #fbbf24', background: 'rgba(251,191,36,0.06)', borderRadius: 8, color: '#fde68a', fontSize: 12 }}
+              >
+                <b>{hintLevelLabel || `Hint #${hintsUsed}`} (Level {hintsUsed}/5):</b> {hintText}
+              </motion.div>
+            )}
+
+            {nlpFeedback && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{ marginTop: 12, padding: 12, border: '1px solid #7c86f8', background: 'rgba(124,134,248,0.07)', borderRadius: 8, fontSize: 12 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <b style={{ color: '#9da7ff' }}>AI Mentor Feedback</b>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="btn-secondary" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => speakText(nlpFeedback.voice_summary)}>
+                      <Volume2 size={11} /> Speak
+                    </button>
+                    <button className="btn-secondary" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => cancelNarration()}>
+                      <VolumeX size={11} /> Stop
+                    </button>
+                  </div>
+                </div>
+                {nlpFeedback.complexity_explanation && (
+                  <div style={{ color: '#86efac', marginBottom: 4 }}>
+                    <b>Complexity:</b> {nlpFeedback.complexity_explanation.explanation}
+                  </div>
+                )}
+                <div style={{ color: '#c3c9d7' }}><b>Next Step:</b> {nlpFeedback.next_step}</div>
+              </motion.div>
+            )}
+
+            {error && (
+              <div style={{ marginTop: 12, padding: 12, border: '1px solid #f87171', borderRadius: 8, color: '#fca5a5' }}>
+                {error}
+              </div>
+            )}
+          </motion.div>
+
+          {testResults.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="panel"
+              style={{ padding: 16 }}
+            >
+              <span className="eyebrow">TEST SUITE RESULTS ({testResults.filter(r => r.passed).length}/{testResults.length} PASSED)</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 10 }}>
+                {testResults.map((r, i) => (
+                  <motion.div
+                    key={i}
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: i * 0.05 }}
+                    className="card"
+                    style={{
+                      padding: 10,
+                      borderColor: r.passed ? '#275747' : '#f87171',
+                      background: r.passed ? 'rgba(100,217,139,0.06)' : 'rgba(248,113,113,0.06)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                      <b style={{ color: '#eef2ff' }}>{r.label}</b>
+                      <span style={{ color: r.passed ? '#64d98b' : '#f87171', fontWeight: 700 }}>
+                        {r.verdict}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, color: '#8e98ae', marginTop: 3 }}>
+                      {r.isEdge ? 'Edge Case' : 'Standard'}{r.runtimeMs != null ? ` · ${r.runtimeMs} ms` : ''}
+                    </div>
+                    {!r.passed && (
+                      <div style={{ fontSize: 10, color: '#fecaca', marginTop: 6, fontFamily: 'JetBrains Mono, monospace' }}>
+                        <div>In: [{r.input}]</div>
+                        {r.actual && <div>Out: [{r.actual.join(', ')}]</div>}
+                        <div>Exp: [{r.expected.join(', ')}]</div>
+                        {r.error && <div>Err: {r.error}</div>}
+                      </div>
+                    )}
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+
+          {trace && (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn-primary" onClick={() => router.push('/playground?resume=1')} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={14} /> Animate this run in Playground
+                </button>
+                <button className="btn-secondary" onClick={() => router.push('/playground/debugger')}>
+                  Debug this run
+                </button>
+              </div>
+              <div className="panel" style={{ padding: 18 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {status === 'pass' ? (
+                      <CheckCircle2 color="#64d98b" />
+                    ) : status === 'unverified' || status === 'edge_fail' ? (
+                      <AlertCircle color="#fbbf24" />
+                    ) : (
+                      <XCircle color="#f87171" />
+                    )}
+                    <div>
+                      <b style={{ color: status === 'pass' ? '#64d98b' : status === 'unverified' || status === 'edge_fail' ? '#fbbf24' : '#f87171' }}>
+                        {status === 'pass'
+                          ? 'ALL TESTS PASSED'
+                          : status === 'edge_fail'
+                          ? 'EDGE CASE FAILURE'
+                          : status === 'unverified'
+                          ? 'UNVERIFIED'
+                          : 'NEEDS REVIEW'}
+                      </b>
+                      <div style={{ fontSize: 11, color: '#8e98ae' }}>
+                        Trace provider: {trace.provider_used} • {trace.steps.length} events
+                      </div>
+                    </div>
+                  </div>
+                  <Code2 size={20} color="#7c86f8" />
+                </div>
+
+                {status === 'unverified' && (
+                  <div style={{ margin: '10px 0', padding: 10, border: '1px solid #fbbf24', borderRadius: 8, color: '#fde68a', fontSize: 12 }}>
+                    This trace is not an execution of your code, so it cannot prove your solution is correct. {trace.trace_notice} Run the Python version for a real, verified result.
+                  </div>
+                )}
+                {status === 'review' && trace.trace_notice && (
+                  <div style={{ margin: '10px 0', padding: 10, border: '1px solid #f87171', borderRadius: 8, color: '#fecaca', fontSize: 12 }}>
+                    {trace.trace_notice}
+                  </div>
+                )}
+                <p className="body-text" style={{ fontSize: 12 }}>{trace.explanation_summary}</p>
+                <div style={{ maxHeight: 250, overflow: 'auto', display: 'grid', gap: 6 }}>
+                  {trace.steps.map(s => (
+                    <div key={s.step} className="card" style={{ padding: 10, display: 'grid', gridTemplateColumns: '55px 65px 1fr', gap: 8, fontSize: 11 }}>
+                      <span style={{ color: '#8e98ae' }}>#{s.step}</span>
+                      <span style={{ color: '#9da7ff' }}>line {s.line}</span>
+                      <span style={{ color: '#c3c9d7' }}>{s.message}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default function PracticePage() {
+  return (
+    <Suspense fallback={<div className="page-container"><p className="body-text">Loading Practice Lab...</p></div>}>
+      <PracticeContent />
+    </Suspense>
+  );
+}
