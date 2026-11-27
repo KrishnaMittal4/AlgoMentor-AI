@@ -12,7 +12,7 @@ export interface TraceMetrics {
 
 export function summarizeTrace(steps: Step[]): TraceMetrics {
   const m: TraceMetrics = { comparisons: 0, swaps: 0, writes: 0, iterations: 0, pointerMoves: 0, visits: 0, traceSteps: steps.length };
-  let previousVars: Record<string, number | string> = {};
+  let previousVars: Record<string, unknown> = {};
   for (const step of steps) {
     if (step.type === 'compare') m.comparisons++;
     if (step.type === 'swap') { m.swaps++; m.writes += 2; }

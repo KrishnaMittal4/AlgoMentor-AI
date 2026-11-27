@@ -499,6 +499,10 @@ export default function PlaygroundPage() {
           currentCodeLine={currentCodeStatement}
           aiHighlights={beatFocus}
           aiNodeHighlights={aiNodeHighlights}
+          traceMode={customTraceData?.trace_mode}
+          traceBadge={customTraceData?.trace_badge}
+          operationsSummary={customTraceData?.operations_summary}
+          warnings={customTraceData?.warnings}
         />
       </div>
 

@@ -1,9 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Layers, Network, Table2, GitBranch, Terminal } from 'lucide-react';
+import { Layers, Network, Table2, GitBranch, Terminal, ShieldAlert, Cpu, AlertTriangle, ArrowRight, Eye, Info } from 'lucide-react';
 import { Step } from '../lib/traces';
+
+export type VisualizerViewMode = 'STANDARD' | 'DETAILED' | 'MEMORY' | 'DEBUG';
 
 interface VisualCanvasProps {
   step: Step;
@@ -11,6 +13,10 @@ interface VisualCanvasProps {
   currentCodeLine?: string;
   aiHighlights?: number[];
   aiNodeHighlights?: string[];
+  traceMode?: string;
+  traceBadge?: string;
+  operationsSummary?: Record<string, number>;
+  warnings?: string[];
 }
 
 export function VisualCanvas({
@@ -18,8 +24,41 @@ export function VisualCanvas({
   algId,
   currentCodeLine,
   aiHighlights = [],
-  aiNodeHighlights = []
+  aiNodeHighlights = [],
+  traceMode,
+  traceBadge,
+  operationsSummary,
+  warnings = [],
 }: VisualCanvasProps) {
+  const [viewMode, setViewMode] = useState<VisualizerViewMode>('STANDARD');
+
+  // Determine Badge Styling & Text
+  const effectiveMode = step.trace_mode || traceMode || 'simulation';
+  const effectiveBadge = step.trace_badge || traceBadge || (
+    effectiveMode === 'verified'
+      ? '🟢 VERIFIED TRACE'
+      : effectiveMode === 'failure'
+      ? '🔴 FAILURE TRACE'
+      : '✨ AI SIMULATION'
+  );
+
+  const badgeBg = effectiveMode === 'verified'
+    ? 'rgba(100, 217, 139, 0.15)'
+    : effectiveMode === 'failure'
+    ? 'rgba(239, 68, 68, 0.15)'
+    : 'rgba(124, 134, 248, 0.15)';
+
+  const badgeBorder = effectiveMode === 'verified'
+    ? '#64d98b'
+    : effectiveMode === 'failure'
+    ? '#ef4444'
+    : '#7c86f8';
+
+  const badgeColor = effectiveMode === 'verified'
+    ? '#86efac'
+    : effectiveMode === 'failure'
+    ? '#fca5a5'
+    : '#c7d2fe';
 
   // Execution HUD Ribbon Component displayed across all visualizer modes
   const ExecutionRibbon = () => (
@@ -29,41 +68,107 @@ export function VisualCanvas({
       background: 'rgba(11, 16, 26, 0.95)',
       borderBottom: '1px solid #1e2637',
       display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
+      flexDirection: 'column',
+      gap: 6,
       fontFamily: "'JetBrains Mono', monospace",
       fontSize: 12
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
-        <span style={{
-          background: '#7c86f8',
-          color: '#080b12',
-          fontWeight: 800,
-          fontSize: 10,
-          padding: '2px 7px',
-          borderRadius: 4,
-          letterSpacing: '0.04em'
-        }}>
-          LINE {step.line}
-        </span>
-        <span style={{ color: '#eef2ff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {currentCodeLine ? currentCodeLine.trim() : step.message}
-        </span>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
+          {/* Phase 3 Badge Indicator */}
+          <span style={{
+            fontSize: 10,
+            background: badgeBg,
+            border: `1px solid ${badgeBorder}`,
+            color: badgeColor,
+            fontWeight: 800,
+            padding: '2px 8px',
+            borderRadius: 4,
+            letterSpacing: '0.04em',
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4
+          }}>
+            {effectiveBadge}
+          </span>
+
+          <span style={{
+            background: '#7c86f8',
+            color: '#080b12',
+            fontWeight: 800,
+            fontSize: 10,
+            padding: '2px 7px',
+            borderRadius: 4,
+            letterSpacing: '0.04em'
+          }}>
+            LINE {step.line}
+          </span>
+          <span style={{ color: '#eef2ff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {currentCodeLine ? currentCodeLine.trim() : step.message}
+          </span>
+        </div>
+
+        {/* View Mode Switcher Pills */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          {(['STANDARD', 'DETAILED', 'MEMORY', 'DEBUG'] as VisualizerViewMode[]).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setViewMode(mode)}
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                padding: '2px 6px',
+                borderRadius: 4,
+                border: viewMode === mode ? '1px solid #7c86f8' : '1px solid #242b3d',
+                background: viewMode === mode ? '#1a2248' : '#080b12',
+                color: viewMode === mode ? '#bdc4ff' : '#6b7280',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              {mode}
+            </button>
+          ))}
+          <span style={{
+            fontSize: 10,
+            color: step.type === 'found' ? '#64d98b' : step.type === 'swap' ? '#f0abfc' : '#9da7ff',
+            background: step.type === 'found' ? 'rgba(100, 217, 139, 0.12)' : 'rgba(124, 134, 248, 0.12)',
+            border: '1px solid currentColor',
+            padding: '2px 8px',
+            borderRadius: 4,
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            flexShrink: 0,
+            marginLeft: 4
+          }}>
+            {step.event || step.type || 'EXECUTE'}
+          </span>
+        </div>
       </div>
-      <span style={{
-        fontSize: 10,
-        color: step.type === 'found' ? '#64d98b' : step.type === 'swap' ? '#f0abfc' : '#9da7ff',
-        background: step.type === 'found' ? 'rgba(100, 217, 139, 0.12)' : 'rgba(124, 134, 248, 0.12)',
-        border: '1px solid currentColor',
-        padding: '2px 8px',
-        borderRadius: 4,
-        fontWeight: 700,
-        textTransform: 'uppercase',
-        flexShrink: 0
-      }}>
-        {step.type || 'EXECUTE'}
-      </span>
+
+      {/* Warning Overlay banner if warning present */}
+      {(step.warning || warnings.length > 0) && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          background: 'rgba(239, 68, 68, 0.15)',
+          border: '1px solid #ef4444',
+          borderRadius: 6,
+          padding: '4px 10px',
+          color: '#fca5a5',
+          fontSize: 11
+        }}>
+          <AlertTriangle size={14} style={{ color: '#ef4444', flexShrink: 0 }} />
+          <span style={{ fontWeight: 700 }}>{step.warning || warnings[0]}</span>
+          {step.socratic_hint && (
+            <span style={{ color: '#fde68a', marginLeft: 'auto', fontStyle: 'italic', fontSize: 10 }}>
+              💡 {step.socratic_hint}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -425,152 +530,294 @@ export function VisualCanvas({
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column' }}>
       <ExecutionRibbon />
-      <div style={{ width: '100%', minHeight: 220, position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 8, padding: '32px 16px 20px' }}>
+      <div style={{ width: '100%', minHeight: 240, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px 16px 20px' }}>
         
-        {/* Floating Sliding Window Brackets (When Window Range is Active) */}
-        {step.windowRange && (
-          <motion.div
-            layout
-            transition={{ type: 'spring', damping: 20, stiffness: 180 }}
-            style={{
-              position: 'absolute',
-              top: 10,
-              left: `${Math.max(2, (step.windowRange[0] / step.array.length) * 100)}%`,
-              width: `${Math.min(96, ((step.windowRange[1] - step.windowRange[0] + 1) / step.array.length) * 100)}%`,
-              height: 'calc(100% - 20px)',
-              border: '2px dashed #7c86f8',
-              background: 'rgba(124, 134, 248, 0.1)',
-              borderRadius: 10,
-              pointerEvents: 'none',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'center',
-              paddingTop: 4,
-              boxShadow: '0 0 16px rgba(124, 134, 248, 0.2)'
-            }}
-          >
-            <span style={{
-              fontSize: 10,
-              fontWeight: 800,
-              color: '#bdc4ff',
-              background: '#080b12',
-              padding: '2px 8px',
-              borderRadius: 4,
-              border: '1px solid #7c86f8'
-            }}>
-              WINDOW [{step.windowRange[0]}..{step.windowRange[1]}] (SUM: {step.vars.windowSum || '—'})
-            </span>
-          </motion.div>
+        {/* Detail Panel: READ / WRITE Operation Overlay when in DETAILED mode */}
+        {(viewMode === 'DETAILED' || step.read || step.write) && (step.read || step.write) && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 16,
+            marginBottom: 20,
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid #1e293b',
+            borderRadius: 8,
+            padding: '6px 14px',
+            fontSize: 11,
+            fontFamily: "'JetBrains Mono', monospace"
+          }}>
+            {step.read && (
+              <span style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Eye size={13} style={{ color: '#60a5fa' }} />
+                READ: <b>{step.read.target || 'arr'}[{step.read.index}]</b> &rarr; <span style={{ color: '#e0e7ff', fontWeight: 800 }}>{String(step.read.value)}</span>
+              </span>
+            )}
+            {step.read && step.write && <span style={{ color: '#475569' }}>|</span>}
+            {step.write && (
+              <span style={{ color: '#86efac', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ArrowRight size={13} style={{ color: '#4ade80' }} />
+                WRITE: <b>{step.write.target || 'arr'}[{step.write.index}]</b> &larr; <span style={{ color: '#bbf7d0', fontWeight: 800 }}>{String(step.write.value)}</span>
+              </span>
+            )}
+          </div>
         )}
 
-        {/* Physical Swap Notification Badge */}
-        {step.type === 'swap' && step.active.length === 2 && (
-          <motion.div
-            initial={{ scale: 0.8, y: -10 }}
-            animate={{ scale: 1, y: 0 }}
-            style={{
-              position: 'absolute',
-              top: 10,
-              background: 'rgba(240, 171, 252, 0.15)',
-              border: '1px solid #f0abfc',
-              color: '#f0abfc',
-              fontSize: 11,
-              fontWeight: 800,
-              padding: '3px 10px',
-              borderRadius: 6,
-              boxShadow: '0 0 12px rgba(240, 171, 252, 0.3)'
-            }}
-          >
-            ↔ PHYSICAL SWAP EXECUTED
-          </motion.div>
+        {/* Conceptual Memory Address Banner when in MEMORY mode */}
+        {viewMode === 'MEMORY' && (
+          <div style={{
+            fontSize: 10,
+            color: '#94a3b8',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            background: 'rgba(30, 41, 59, 0.5)',
+            padding: '4px 10px',
+            borderRadius: 6,
+            border: '1px solid #334155'
+          }}>
+            <Cpu size={12} style={{ color: '#38bdf8' }} />
+            <span>Conceptual memory addresses (Contiguous 4-byte integers in C++ array)</span>
+          </div>
         )}
 
-        <AnimatePresence>
-          {step.array.map((n, i) => {
-            const isActive = step.active.includes(i) || aiHighlights.includes(i);
-            const isSorted = step.sorted?.includes(i);
-            const isDimmed = step.dimmed?.includes(i);
+        {/* Invariant & Concept Info in DEBUG mode */}
+        {viewMode === 'DEBUG' && step.explanation && (
+          <div style={{
+            width: '100%',
+            maxWidth: 600,
+            background: '#090d16',
+            border: '1px solid #1e293b',
+            borderRadius: 8,
+            padding: '8px 12px',
+            marginBottom: 16,
+            fontSize: 11,
+            color: '#cbd5e1'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+              <span style={{ color: '#818cf8', fontWeight: 700 }}>EXPLANATION (WHY):</span>
+              <span style={{ color: '#94a3b8' }}>{step.explanation.concept || 'Invariant Preserved'}</span>
+            </div>
+            <div>{step.explanation.why || step.explanation.what}</div>
+          </div>
+        )}
 
-            const vars = step.vars;
-            const isLeft = vars.left !== undefined && Number(vars.left) === i;
-            const isMid = vars.mid !== undefined && Number(vars.mid) === i;
-            const isRight = vars.right !== undefined && Number(vars.right) === i;
-            const pointer = isMid ? 'M' : isLeft ? 'L' : isRight ? 'R' : '';
+        <div style={{ width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 8, position: 'relative' }}>
+          {/* Floating Sliding Window Brackets (When Window Range is Active) */}
+          {step.windowRange && (
+            <motion.div
+              layout
+              transition={{ type: 'spring', damping: 20, stiffness: 180 }}
+              style={{
+                position: 'absolute',
+                top: -12,
+                left: `${Math.max(2, (step.windowRange[0] / step.array.length) * 100)}%`,
+                width: `${Math.min(96, ((step.windowRange[1] - step.windowRange[0] + 1) / step.array.length) * 100)}%`,
+                height: 'calc(100% + 12px)',
+                border: '2px dashed #7c86f8',
+                background: 'rgba(124, 134, 248, 0.1)',
+                borderRadius: 10,
+                pointerEvents: 'none',
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'center',
+                paddingTop: 4,
+                boxShadow: '0 0 16px rgba(124, 134, 248, 0.2)'
+              }}
+            >
+              <span style={{
+                fontSize: 10,
+                fontWeight: 800,
+                color: '#bdc4ff',
+                background: '#080b12',
+                padding: '2px 8px',
+                borderRadius: 4,
+                border: '1px solid #7c86f8'
+              }}>
+                WINDOW [{step.windowRange[0]}..{step.windowRange[1]}] (SUM: {String(step.vars.windowSum || '—')})
+              </span>
+            </motion.div>
+          )}
 
-            return (
-              <motion.div
-                layout
-                key={i}
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{
-                  scale: isActive ? 1.05 : 1,
-                  opacity: isDimmed ? 0.16 : 1,
-                  y: step.type === 'swap' && isActive ? -18 : isActive ? -8 : 0,
-                  x: step.type === 'swap' && step.active.length === 2 && i === step.active[0] ? 18 : step.type === 'swap' && step.active.length === 2 && i === step.active[1] ? -18 : 0,
-                  filter: isDimmed ? 'grayscale(0.85)' : 'grayscale(0)',
-                }}
-                transition={{
-                  layout: { type: 'spring', damping: 25, stiffness: 220 },
-                  y: { type: 'spring', damping: 15, stiffness: 200 },
-                  x: { type: 'spring', damping: 16, stiffness: 180 },
-                  opacity: { duration: 0.35 }, filter: { duration: 0.35 }
-                }}
-                style={{
-                  minWidth: 32,
-                  width: `min(54px, ${100 / (step.array.length + 1)}%)`,
-                  height: `${48 + Math.min(130, Math.abs(n) * 3.4)}px`,
-                  background: isActive
-                    ? 'linear-gradient(180deg, #7c86f8, #5560d4)'
-                    : isSorted
-                    ? 'linear-gradient(180deg, #275747, #1a3a2e)'
-                    : '#1e2637',
-                  border: isActive
-                    ? '2px solid #bdc4ff'
-                    : isSorted
-                    ? '1px solid #64d98b'
-                    : '1px solid #2a3448',
-                  borderRadius: '8px 8px 3px 3px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  paddingTop: 8,
-                  position: 'relative',
-                  boxShadow: isActive ? '0 8px 24px rgba(124, 134, 248, 0.4)' : 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                {/* Pointer indicator for Binary Search */}
-                {pointer && (
-                  <motion.span
-                    layoutId={`pointer-${pointer}`}
-                    initial={{ y: -8, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-                    style={{
+          {/* Physical Swap Notification Badge */}
+          {step.type === 'swap' && step.active.length === 2 && (
+            <motion.div
+              initial={{ scale: 0.8, y: -10 }}
+              animate={{ scale: 1, y: 0 }}
+              style={{
+                position: 'absolute',
+                top: -24,
+                background: 'rgba(240, 171, 252, 0.15)',
+                border: '1px solid #f0abfc',
+                color: '#f0abfc',
+                fontSize: 11,
+                fontWeight: 800,
+                padding: '3px 10px',
+                borderRadius: 6,
+                boxShadow: '0 0 12px rgba(240, 171, 252, 0.3)'
+              }}
+            >
+              ↔ PHYSICAL SWAP EXECUTED
+            </motion.div>
+          )}
+
+          <AnimatePresence>
+            {step.array.map((n, i) => {
+              const isActive = step.active.includes(i) || aiHighlights.includes(i);
+              const isSorted = step.sorted?.includes(i);
+              const isDimmed = step.dimmed?.includes(i);
+              const isEmptySlot = n === null || n === undefined;
+
+              // Read / Write indicator check on this exact cell
+              const isReadCell = step.read && step.read.index === i;
+              const isWriteCell = step.write && step.write.index === i;
+
+              const vars = step.vars;
+              const isLeft = vars.left !== undefined && Number(vars.left) === i;
+              const isMid = vars.mid !== undefined && Number(vars.mid) === i;
+              const isRight = vars.right !== undefined && Number(vars.right) === i;
+              const pointer = isMid ? 'M' : isLeft ? 'L' : isRight ? 'R' : '';
+
+              // Pointer markers (including position marker e.g. position=3 at idx 2)
+              const pointerLabels: string[] = [];
+              if (step.pointers) {
+                Object.entries(step.pointers).forEach(([pName, pIdx]) => {
+                  if (Number(pIdx) === i) pointerLabels.push(pName);
+                });
+              }
+              if (pointer && !pointerLabels.includes(pointer)) {
+                pointerLabels.push(pointer);
+              }
+
+              // Address for Memory View
+              const memAddr = 1000 + i * 4;
+
+              return (
+                <motion.div
+                  layout
+                  key={i}
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{
+                    scale: isActive || isWriteCell ? 1.05 : 1,
+                    opacity: isDimmed ? 0.16 : 1,
+                    y: step.type === 'swap' && isActive ? -18 : isWriteCell ? -8 : isActive ? -6 : 0,
+                    x: step.type === 'swap' && step.active.length === 2 && i === step.active[0] ? 18 : step.type === 'swap' && step.active.length === 2 && i === step.active[1] ? -18 : 0,
+                    filter: isDimmed ? 'grayscale(0.85)' : 'grayscale(0)',
+                  }}
+                  transition={{
+                    layout: { type: 'spring', damping: 25, stiffness: 220 },
+                    y: { type: 'spring', damping: 15, stiffness: 200 },
+                    x: { type: 'spring', damping: 16, stiffness: 180 },
+                    opacity: { duration: 0.35 }, filter: { duration: 0.35 }
+                  }}
+                  style={{
+                    minWidth: 36,
+                    width: `min(54px, ${100 / (step.array.length + 1)}%)`,
+                    height: isEmptySlot ? '60px' : `${54 + Math.min(120, Math.abs(n ?? 0) * 3.2)}px`,
+                    background: isWriteCell
+                      ? 'linear-gradient(180deg, #166534, #14532d)'
+                      : isReadCell
+                      ? 'linear-gradient(180deg, #1e3a8a, #1e293b)'
+                      : isEmptySlot
+                      ? 'rgba(30, 41, 59, 0.3)'
+                      : isActive
+                      ? 'linear-gradient(180deg, #7c86f8, #5560d4)'
+                      : isSorted
+                      ? 'linear-gradient(180deg, #275747, #1a3a2e)'
+                      : '#1e2637',
+                    border: isWriteCell
+                      ? '2px solid #4ade80'
+                      : isReadCell
+                      ? '2px solid #60a5fa'
+                      : isEmptySlot
+                      ? '1.5px dashed #475569'
+                      : isActive
+                      ? '2px solid #bdc4ff'
+                      : isSorted
+                      ? '1px solid #64d98b'
+                      : '1px solid #2a3448',
+                    borderRadius: '8px 8px 3px 3px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    paddingTop: 8,
+                    position: 'relative',
+                    boxShadow: isWriteCell
+                      ? '0 8px 24px rgba(74, 222, 128, 0.35)'
+                      : isActive
+                      ? '0 8px 24px rgba(124, 134, 248, 0.4)'
+                      : 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {/* Conceptual Memory Address Header (when in MEMORY mode) */}
+                  {viewMode === 'MEMORY' && (
+                    <span style={{
                       position: 'absolute',
-                      top: -22,
-                      fontSize: 11,
-                      fontWeight: 800,
-                      color: isMid ? '#64d98b' : '#9da7ff',
-                      background: '#080b12',
-                      padding: '1px 5px',
-                      borderRadius: 4,
-                      border: '1px solid #30384b'
-                    }}
-                  >
-                    {pointer}
-                  </motion.span>
-                )}
+                      top: -18,
+                      fontSize: 8,
+                      fontFamily: "'JetBrains Mono', monospace",
+                      color: '#64748b'
+                    }}>
+                      0x{memAddr.toString(16).toUpperCase()}
+                    </span>
+                  )}
 
-                <b style={{ color: '#fff', fontSize: 15 }}>{n}</b>
-                <span style={{ fontSize: 10, color: '#8e98ae', marginTop: 'auto', marginBottom: 4 }}>
-                  {i}
-                </span>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+                  {/* Pointer markers */}
+                  {pointerLabels.length > 0 && (
+                    <motion.span
+                      layoutId={`pointer-${pointerLabels.join('-')}`}
+                      initial={{ y: -8, opacity: 0 }}
+                      animate={{ y: 0, opacity: 1 }}
+                      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+                      style={{
+                        position: 'absolute',
+                        top: viewMode === 'MEMORY' ? -34 : -24,
+                        fontSize: 10,
+                        fontWeight: 800,
+                        color: pointerLabels.some(p => p === 'mid' || p === 'M')
+                          ? '#64d98b'
+                          : pointerLabels.some(p => p.startsWith('pos') || p === 'position')
+                          ? '#fbbf24'
+                          : '#9da7ff',
+                        background: '#080b12',
+                        padding: '1px 5px',
+                        borderRadius: 4,
+                        border: '1px solid #30384b',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {pointerLabels.join(', ')}
+                    </motion.span>
+                  )}
+
+                  {/* Cell value or empty slot */}
+                  <b style={{ color: isEmptySlot ? '#64748b' : '#fff', fontSize: isEmptySlot ? 18 : 15 }}>
+                    {isEmptySlot ? '_' : n}
+                  </b>
+
+                  {/* Read / Write Tag on the cell */}
+                  {isWriteCell && (
+                    <span style={{ fontSize: 8, color: '#86efac', fontWeight: 800, letterSpacing: '0.04em' }}>
+                      WRITE
+                    </span>
+                  )}
+                  {isReadCell && !isWriteCell && (
+                    <span style={{ fontSize: 8, color: '#93c5fd', fontWeight: 800, letterSpacing: '0.04em' }}>
+                      READ
+                    </span>
+                  )}
+
+                  {/* 0-based array index */}
+                  <span style={{ fontSize: 10, color: '#8e98ae', marginTop: 'auto', marginBottom: 4 }}>
+                    {i}
+                  </span>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   );

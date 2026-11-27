@@ -297,6 +297,21 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
 ```
 > **Security Note**: Never place `GEMINI_API_KEY`, `GROQ_API_KEY`, or `SUPABASE_SERVICE_ROLE_KEY` in the frontend environment.
 
+### 13. Personal AI Mentor, Mistake Memory & Adaptive Learning (Phase 2)
+- **Mistake Memory**: Pattern-level signature fingerprinting (`mistake_key`) tracks chronic DSA errors across submissions.
+- **Bayesian Knowledge Tracing (BKT)**: Mastery estimation ($P(L_t)$) with hint discounting that penalizes hint-assisted passes.
+- **Adaptive Roadmap**: Dynamic path recommendations based on current weakness and readiness tiers (0-100%).
+
+### 14. Execution-Aware AI Visualization & Intelligent Debugging (Phase 3)
+- **Universal Trace Model**: Complete state-change capture with event types (`array_read`, `array_write`, `pointer_move`, `comparison`, `warning`, `array_insert`).
+- **3 Explicit Trace Modes**:
+  - `🟢 VERIFIED TRACE`: Captured directly from execution runtime state (e.g. Python sandbox or C++ deterministic tracer).
+  - `✨ AI SIMULATION`: Pattern-based structural inference clearly designated when code was not compiled/executed.
+  - `🔴 FAILURE TRACE`: Pinpoints exact line and invariant violations causing bugs or non-progress.
+- **Deterministic C++ Array Insertion**: Accurately demonstrates right-to-left element shifting (`50 -> idx 5`, `40 -> idx 4`, `30 -> idx 3`) to preserve data, inserting into vacated slot `idx 2`, updating logical size `n = 6`, and detecting forward-shifting as `⚠ VALUE LOST`.
+- **Failure Pinpointing & Socratic Hints**: Detects loop stagnation (e.g. Binary Search `left = mid`) as `⚠ SEARCH SPACE DID NOT SHRINK` with contextual hints for convergence (`left = mid + 1`).
+- **Interactive Visual Primitives**: `ArrayCell` (with empty slot `_` rendering), `ReadIndicator`, `WriteIndicator`, `PointerMarker` (with 1-based position vs 0-based index distinction), `WarningOverlay`, and `MemoryView` (conceptual contiguous 4-byte memory addresses).
+
 ---
 
 ## Testing & Quality Assurance

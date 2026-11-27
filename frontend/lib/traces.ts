@@ -13,16 +13,26 @@ export interface NodeItem {
 }
 
 export interface Step {
-  array: number[];
+  step?: number;
+  array: (number | null)[];
   active: number[];
   sorted?: number[];
   dimmed?: number[];
   line: number;
   message: string;
-  vars: Record<string, number | string>;
+  vars: Record<string, number | string | unknown>;
   changed_vars?: Record<string, { from?: unknown; to?: unknown } | unknown>;
   condition?: { expression?: string; result?: boolean };
-  type?: 'compare' | 'swap' | 'eliminate' | 'found' | 'visit' | 'insert' | 'delete' | 'merge' | 'partition' | 'done' | 'init' | 'memo' | 'relax' | 'window';
+  type?: 'compare' | 'swap' | 'eliminate' | 'found' | 'visit' | 'insert' | 'delete' | 'merge' | 'partition' | 'done' | 'init' | 'memo' | 'relax' | 'window' | string;
+  event?: string;
+  read?: { target?: string; index?: number; value?: unknown };
+  write?: { target?: string; index?: number; value?: unknown; previous_value?: unknown };
+  pointers?: Record<string, number | string>;
+  warning?: string;
+  socratic_hint?: string;
+  explanation?: { what?: string; why?: string; code?: string; concept?: string };
+  trace_mode?: 'simulation' | 'verified' | 'failure' | string;
+  trace_badge?: string;
   linkedList?: NodeItem[];
   callStack?: { func: string; args: string; ret?: string; active?: boolean }[];
   dpTable?: { label: string; values: (number | string)[] }[];

@@ -16,10 +16,16 @@ type Step = {
   step: number;
   line: number;
   type: string;
-  array: number[];
+  array: (number | null)[];
   vars: Record<string, unknown>;
   changed_vars?: Record<string, unknown>;
+  pointers?: Record<string, number | string>;
+  read?: { target?: string; index?: number; value?: unknown };
+  write?: { target?: string; index?: number; value?: unknown };
   condition?: { expression?: string; result?: boolean };
+  warning?: string;
+  socratic_hint?: string;
+  explanation?: { what?: string; why?: string; code?: string; concept?: string };
   message: string;
   stdout_upto?: number;
 };
@@ -31,11 +37,17 @@ type Trace = {
   steps: Step[];
   provider_used: string;
   explanation_summary: string;
+  trace_mode?: string;
+  trace_badge?: string;
+  trace_badge_description?: string;
   trace_exactness?: string;
   terminated?: boolean;
   trace_notice?: string | null;
   stdout?: string[];
   runtime_ms?: number | null;
+  operations_summary?: Record<string, number>;
+  warnings?: string[];
+  verified?: boolean;
 };
 
 type Finding = {
@@ -404,13 +416,95 @@ export default function Debugger() {
               {/* Step & Breakpoint Controls */}
               <div className="panel" style={{ padding: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <span className="eyebrow">
-                    STEP {idx + 1} / {trace.steps.length} · LINE {step.line}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{
+                      fontSize: 10,
+                      fontWeight: 800,
+                      padding: '2px 8px',
+                      borderRadius: 4,
+                      background: trace.trace_mode === 'verified'
+                        ? 'rgba(100, 217, 139, 0.15)'
+                        : trace.trace_mode === 'failure'
+                        ? 'rgba(239, 68, 68, 0.15)'
+                        : 'rgba(124, 134, 248, 0.15)',
+                      border: `1px solid ${
+                        trace.trace_mode === 'verified'
+                          ? '#64d98b'
+                          : trace.trace_mode === 'failure'
+                          ? '#ef4444'
+                          : '#7c86f8'
+                      }`,
+                      color: trace.trace_mode === 'verified'
+                        ? '#86efac'
+                        : trace.trace_mode === 'failure'
+                        ? '#fca5a5'
+                        : '#c7d2fe',
+                    }}>
+                      {trace.trace_badge || (trace.trace_mode === 'verified' ? '🟢 VERIFIED TRACE' : trace.trace_mode === 'failure' ? '🔴 FAILURE TRACE' : '✨ AI SIMULATION')}
+                    </span>
+                    <span className="eyebrow">
+                      STEP {idx + 1} / {trace.steps.length} · LINE {step.line}
+                    </span>
+                  </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, color: '#8e98ae' }}>
                     {trace.runtime_ms != null && <span style={{ color: '#64d98b' }}>{trace.runtime_ms} ms</span>}
                     <span>{trace.provider_used}</span>
                   </div>
+                </div>
+
+                {/* Operations Summary if present */}
+                {trace.operations_summary && Object.keys(trace.operations_summary).length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, fontSize: 10, color: '#94a3b8' }}>
+                    {trace.operations_summary.reads !== undefined && <span>Reads: <b style={{ color: '#93c5fd' }}>{trace.operations_summary.reads}</b></span>}
+                    {trace.operations_summary.writes !== undefined && <span>Writes: <b style={{ color: '#86efac' }}>{trace.operations_summary.writes}</b></span>}
+                    {trace.operations_summary.shifts !== undefined && <span>Shifts: <b style={{ color: '#fde68a' }}>{trace.operations_summary.shifts}</b></span>}
+                    {trace.operations_summary.comparisons !== undefined && <span>Comparisons: <b style={{ color: '#c084fc' }}>{trace.operations_summary.comparisons}</b></span>}
+                  </div>
+                )}
+
+                {/* Warning Banner if current step has warning */}
+                {step.warning && (
+                  <div style={{
+                    marginTop: 8,
+                    padding: '6px 10px',
+                    borderRadius: 6,
+                    background: 'rgba(239, 68, 68, 0.15)',
+                    border: '1px solid #ef4444',
+                    color: '#fca5a5',
+                    fontSize: 11,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2
+                  }}>
+                    <b>{step.warning}</b>
+                    {step.socratic_hint && <span style={{ color: '#fde68a', fontStyle: 'italic', fontSize: 10 }}>💡 Hint: {step.socratic_hint}</span>}
+                  </div>
+                )}
+
+                {/* Interactive Timeline Stepper */}
+                <div style={{ display: 'flex', gap: 3, margin: '10px 0 6px', overflowX: 'auto', paddingBottom: 4 }}>
+                  {trace.steps.map((st, sIdx) => (
+                    <button
+                      key={sIdx}
+                      onClick={() => setIdx(sIdx)}
+                      title={`Step ${sIdx + 1}: Line ${st.line} (${st.type})`}
+                      style={{
+                        minWidth: 20,
+                        height: 20,
+                        borderRadius: 3,
+                        fontSize: 9,
+                        fontFamily: "'JetBrains Mono', monospace",
+                        border: idx === sIdx ? '1px solid #7c86f8' : '1px solid #242b3d',
+                        background: idx === sIdx ? '#7c86f8' : st.warning ? '#ef4444' : '#111724',
+                        color: idx === sIdx ? '#080b12' : '#eef2ff',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      {sIdx + 1}
+                    </button>
+                  ))}
                 </div>
 
                 {/* VS Code Toolbar */}
@@ -490,26 +584,44 @@ export default function Debugger() {
 
                 <p style={{ fontSize: 12, color: '#c3c9d7', margin: '10px 0 8px' }}>{step.message}</p>
 
-                {/* Live Variables with Diff Highlighting */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {Object.entries(step.vars || {}).map(([k, v]) => {
-                    const changed = prevStep && JSON.stringify(prevStep.vars?.[k]) !== JSON.stringify(v);
-                    return (
-                      <span
-                        key={k}
-                        style={{
-                          background: changed ? 'rgba(100,217,139,0.12)' : '#111724',
-                          border: `1px solid ${changed ? '#275747' : '#1e2637'}`,
-                          padding: '5px 8px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          color: changed ? '#86efac' : '#9da7ff',
-                        }}
-                      >
-                        {k} = {String(v)}
-                      </span>
-                    );
-                  })}
+                {/* Live Variables & Operations with Diff Highlighting */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                  {/* Current Read/Write Operation */}
+                  {(step.read || step.write) && (
+                    <div style={{ display: 'flex', gap: 10, fontSize: 11, background: 'rgba(15,23,42,0.6)', padding: '4px 8px', borderRadius: 5, border: '1px solid #1e293b' }}>
+                      {step.read && (
+                        <span style={{ color: '#93c5fd' }}>
+                          READ: <b>{step.read.target || 'arr'}[{step.read.index}]</b> &rarr; {String(step.read.value)}
+                        </span>
+                      )}
+                      {step.write && (
+                        <span style={{ color: '#86efac' }}>
+                          WRITE: <b>{step.write.target || 'arr'}[{step.write.index}]</b> &larr; {String(step.write.value)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {Object.entries(step.vars || {}).map(([k, v]) => {
+                      const changed = prevStep && JSON.stringify(prevStep.vars?.[k]) !== JSON.stringify(v);
+                      return (
+                        <span
+                          key={k}
+                          style={{
+                            background: changed ? 'rgba(100,217,139,0.12)' : '#111724',
+                            border: `1px solid ${changed ? '#275747' : '#1e2637'}`,
+                            padding: '5px 8px',
+                            borderRadius: 6,
+                            fontSize: 11,
+                            color: changed ? '#86efac' : '#9da7ff',
+                          }}
+                        >
+                          {k} = {String(v)}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

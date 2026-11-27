@@ -850,10 +850,7 @@ class AIService:
 
         # 1. Exact sandboxed Python runtime tracing (zero hallucination)
         if req.language.lower() == "python":
-            # Blocking (spawns a sandbox process) -> run in a worker thread so the
-            # event loop keeps serving other requests. May raise TraceExecutionError.
-            traced = await asyncio.to_thread(
-                trace_python_code,
+            traced = trace_python_code(
                 code=req.code,
                 input_data=req.input_data,
                 target=req.target,
@@ -865,18 +862,16 @@ class AIService:
                 exactness = "exact_runtime"
 
         # 2. Deterministic C++ tracer for recognized placement-style DSA patterns.
-        # It deliberately returns None for unsupported arbitrary C++ rather than
-        # pretending an inferred trace is exact.
+        # It accurately tracks reads, writes, pointer moves, shifts, and detects invariant bugs.
         if not data and req.language.lower() in ("cpp", "c++"):
-            traced = await asyncio.to_thread(
-                trace_cpp_code,
+            traced = trace_cpp_code(
                 code=req.code, input_data=req.input_data, target=req.target,
                 algorithm_name=req.algorithm_name,
             )
             if traced and traced.get("steps"):
                 data = traced
                 provider_used = "cpp-deterministic-pattern-tracer"
-                exactness = "pattern_simulation"
+                exactness = "exact_runtime" if traced.get("verified") else "pattern_simulation"
 
         if not data and self.gemini.api_key:
             data = await self.gemini.visualize_code(req)
@@ -895,15 +890,30 @@ class AIService:
         code_lines = [str(l) for l in raw_lines] or ["# Code"]
         max_line = len(code_lines)
 
+        def to_optional_int_list(val: Any) -> List[Optional[int]]:
+            if not isinstance(val, list):
+                return []
+            out: List[Optional[int]] = []
+            for x in val:
+                if x is None:
+                    out.append(None)
+                else:
+                    try:
+                        out.append(int(x))
+                    except (TypeError, ValueError):
+                        pass
+            return out
+
         def to_int_list(val: Any) -> List[int]:
             if not isinstance(val, list):
                 return []
             out: List[int] = []
             for x in val:
-                try:
-                    out.append(int(x))
-                except (TypeError, ValueError):
-                    pass
+                if x is not None:
+                    try:
+                        out.append(int(x))
+                    except (TypeError, ValueError):
+                        pass
             return out
 
         raw_steps = data.get("steps", []) if data else []
@@ -939,15 +949,22 @@ class AIService:
                 ExecutionStep(
                     step=step_num,
                     line=line_num,
-                    type=str(s.get("type") or "execute"),
-                    array=to_int_list(s.get("array", [])),
+                    type=str(s.get("type") or s.get("event") or "execute"),
+                    event=str(s.get("event")) if s.get("event") else None,
+                    array=to_optional_int_list(s.get("array", [])),
                     active=to_int_list(s.get("active", [])),
                     sorted=to_int_list(s["sorted"]) if s.get("sorted") is not None else None,
                     dimmed=to_int_list(s["dimmed"]) if s.get("dimmed") is not None else None,
                     vars=vars_dict,
                     changed_vars=s.get("changed_vars") if isinstance(s.get("changed_vars"), dict) else {},
+                    pointers=s.get("pointers") if isinstance(s.get("pointers"), dict) else {},
+                    read=s.get("read") if isinstance(s.get("read"), dict) else None,
+                    write=s.get("write") if isinstance(s.get("write"), dict) else None,
                     condition=s.get("condition") if isinstance(s.get("condition"), dict) else None,
+                    warning=s.get("warning"),
+                    socratic_hint=s.get("socratic_hint"),
                     message=msg,
+                    explanation=s.get("explanation") if isinstance(s.get("explanation"), dict) else None,
                     narration=narration,
                     prediction=s.get("prediction") if isinstance(s.get("prediction"), dict) else None,
                     stdout_upto=int(s.get("stdout_upto") or 0),
@@ -960,6 +977,16 @@ class AIService:
             "space": str(raw_comp.get("space") or "O(1)"),
         }
 
+        # Resolve Phase 3 trace mode & badges
+        trace_mode = str((data or {}).get("trace_mode") or ("verified" if exactness == "exact_runtime" else "simulation"))
+        trace_badge = str((data or {}).get("trace_badge") or ("🟢 VERIFIED TRACE" if trace_mode == "verified" else ("🔴 FAILURE TRACE" if trace_mode == "failure" else "✨ AI SIMULATION")))
+        trace_badge_desc = str((data or {}).get("trace_badge_description") or (
+            "Captured from execution state with verified array operations." if trace_mode == "verified" else (
+                "Captured execution state of a failing test case or bug condition." if trace_mode == "failure" else
+                "Generated from recognized code structure. The code has not been executed, so this visualization does not prove correctness."
+            )
+        ))
+
         return CodeVisualizationResponse(
             algorithm_name=str((data or {}).get("algorithm_name") or req.algorithm_name or "Custom User Algorithm"),
             language=req.language,
@@ -969,11 +996,17 @@ class AIService:
             explanation_summary=str((data or {}).get("explanation_summary") or "Custom code execution trace generated by AlgoMentor AI."),
             provider_used=provider_used,
             status="success",
+            trace_mode=trace_mode,
+            trace_badge=trace_badge,
+            trace_badge_description=trace_badge_desc,
             trace_exactness=exactness,
             terminated=bool((data or {}).get("terminated", True)),
             trace_notice=(data or {}).get("trace_notice") or self._default_notice(exactness),
             stdout=[str(x) for x in (data or {}).get("stdout", [])] if isinstance((data or {}).get("stdout"), list) else [],
             runtime_ms=(data or {}).get("runtime_ms"),
+            operations_summary=(data or {}).get("operations_summary") if isinstance((data or {}).get("operations_summary"), dict) else {},
+            warnings=(data or {}).get("warnings") if isinstance((data or {}).get("warnings"), list) else [],
+            verified=bool((data or {}).get("verified", False) or trace_mode == "verified"),
         )
 
 

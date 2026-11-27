@@ -71,14 +71,21 @@ class ExecutionStep(BaseModel):
     step: int
     line: int
     type: str = "execute"
-    array: List[int] = Field(default_factory=list)
+    event: Optional[str] = None
+    array: List[Optional[int]] = Field(default_factory=list)
     active: List[int] = Field(default_factory=list)
     sorted: Optional[List[int]] = None
     dimmed: Optional[List[int]] = None
     vars: Dict[str, Any] = Field(default_factory=dict)
     changed_vars: Dict[str, Any] = Field(default_factory=dict)
+    pointers: Dict[str, Any] = Field(default_factory=dict)
+    read: Optional[Dict[str, Any]] = None
+    write: Optional[Dict[str, Any]] = None
     condition: Optional[Dict[str, Any]] = None
+    warning: Optional[str] = None
+    socratic_hint: Optional[str] = None
     message: str
+    explanation: Optional[Dict[str, Any]] = None
     narration: Dict[str, str] = Field(default_factory=dict)
     prediction: Optional[Dict[str, Any]] = None
     stdout_upto: int = 0
@@ -93,15 +100,21 @@ class CodeVisualizationResponse(BaseModel):
     explanation_summary: str
     provider_used: str
     status: str = "success"
-    # How much the learner can trust this trace:
-    #   exact_runtime      - the learner's own code was actually executed and traced
-    #   pattern_simulation - a recognised algorithm was simulated; NOT proof the code is right
-    #   ai_estimate        - an LLM's prediction of the execution
+    # Phase 3: Explicit Trace Modes
+    #   verified   - runtime state genuinely captured
+    #   simulation - inferred from recognized patterns
+    #   failure    - execution state of a failing test case
+    trace_mode: str = "simulation"
+    trace_badge: str = "✨ AI SIMULATION"
+    trace_badge_description: str = "Generated from recognized code structure. The code has not been executed, so this visualization does not prove correctness."
     trace_exactness: str = "ai_estimate"
     terminated: bool = True              # False if the program had to be stopped
     trace_notice: Optional[str] = None   # human-readable caveat shown in the UI
     stdout: List[str] = Field(default_factory=list)
     runtime_ms: Optional[float] = None
+    operations_summary: Dict[str, int] = Field(default_factory=dict)
+    warnings: List[str] = Field(default_factory=list)
+    verified: bool = False
 
 
 class CppCompileRequest(BaseModel):
