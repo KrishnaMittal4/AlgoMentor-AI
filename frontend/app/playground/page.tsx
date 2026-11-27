@@ -2,6 +2,7 @@
 
 import { loadExecutionSession } from '../../lib/execution-session';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   BrainCircuit, ChevronLeft, ChevronRight, Pause, Play,
@@ -725,6 +726,13 @@ export default function PlaygroundPage() {
 
         {/* AI Custom Code Button */}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Link
+            href="/practice"
+            className="btn-secondary"
+            style={{ fontSize: 12, padding: '7px 12px', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            ← Back to Practice Lab
+          </Link>
           <button
             onClick={() => setShowAiModal(true)}
             className="btn-primary"

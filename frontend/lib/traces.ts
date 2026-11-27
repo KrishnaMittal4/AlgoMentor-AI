@@ -45,6 +45,14 @@ export interface Step {
     nodes: { id: number; val: number; left?: number; right?: number; status: 'default' | 'active' | 'found' | 'eliminated'; x: number; y: number }[];
     activeEdge?: [number, number];
   };
+  visualizer?: string;
+  hashMapState?: {
+    entries: { key: number | string; value: number | string; status?: 'active' | 'found' | 'inserted' | 'default' }[];
+    lookupKey?: number | string | null;
+    foundKey?: number | string | null;
+    complement?: number | string | null;
+    target?: number | null;
+  };
   narration?: {
     english: string;
     hinglish: string;

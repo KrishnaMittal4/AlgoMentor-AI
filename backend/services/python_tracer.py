@@ -118,12 +118,22 @@ def _format_vars(local_vars: Dict[str, Any]) -> Dict[str, Any]:
     for k, v in local_vars.items():
         if k.startswith("_") or callable(v):
             continue
-        if isinstance(v, (int, float, bool, str)):
-            out[k] = v
-        elif isinstance(v, (list, tuple)):
-            out[k] = str(list(v)[:8])
-        elif isinstance(v, set):
-            out[k] = "{" + ", ".join(map(str, sorted(v)[:8])) + "}"
+        try:
+            if isinstance(v, (int, float, bool)):
+                out[k] = v
+            elif isinstance(v, str):
+                out[k] = v[:80]
+            elif isinstance(v, (list, tuple)):
+                out[k] = str(list(v)[:8])
+            elif isinstance(v, set):
+                out[k] = "{" + ", ".join(map(str, sorted(v)[:8])) + "}"
+            elif isinstance(v, dict):
+                items = list(v.items())[:6]
+                out[k] = "{" + ", ".join(f"{repr(dk)}: {repr(dv)}" for dk, dv in items) + "}"
+            else:
+                out[k] = str(v)[:60]
+        except Exception:
+            out[k] = "<unserializable>"
     return out
 
 
@@ -210,9 +220,12 @@ def _trace_in_process(
     omitted = 0
     final_arr: Optional[List[int]] = None
     final_ret: Any = None
+    seen_states: Dict[Any, int] = {}
+    repeated_state_detected = False
+    stalled_info: Optional[Dict[str, str]] = None
 
     def tracer(frame, event, arg):
-        nonlocal prev_arr, omitted, final_arr, final_ret
+        nonlocal prev_arr, omitted, final_arr, final_ret, repeated_state_detected, stalled_info
         if frame.f_code.co_filename != "<user_code>":
             return tracer
         _check_budget()
@@ -236,8 +249,36 @@ def _trace_in_process(
         lineno = max(1, min(len(lines), frame.f_lineno))
         line_text = lines[lineno - 1].strip() if 1 <= lineno <= len(lines) else ""
 
-        curr_locals = copy.deepcopy({k: v for k, v in frame.f_locals.items() if not k.startswith("_")})
+        try:
+            curr_locals = copy.deepcopy({k: v for k, v in frame.f_locals.items() if not k.startswith("_")})
+        except Exception:
+            curr_locals = {k: v for k, v in frame.f_locals.items() if not k.startswith("_")}
+
         curr_arr = _extract_primary_array(curr_locals, prev_arr)
+
+        # Invariant check: track repeated execution state (lineno + simple variables)
+        simple_vars = tuple(sorted((k, v) for k, v in curr_locals.items() if isinstance(v, (int, str, float, bool))))
+        state_key = (lineno, simple_vars)
+        seen_states[state_key] = seen_states.get(state_key, 0) + 1
+        step_warning: Optional[str] = None
+        step_hint: Optional[str] = None
+
+        if seen_states[state_key] >= 3 and not repeated_state_detected:
+            repeated_state_detected = True
+            left_v = curr_locals.get("left")
+            mid_v = curr_locals.get("mid")
+            if left_v is not None and mid_v is not None and left_v == mid_v:
+                stalled_info = {
+                    "warning": "⚠ SEARCH SPACE DID NOT SHRINK: Infinite loop detected at left=mid.",
+                    "socratic_hint": "Notice that mid remains equal to left when right - left == 1. How does left = mid affect the search space? In standard binary search, left = mid + 1 is required to advance.",
+                }
+            else:
+                stalled_info = {
+                    "warning": "⚠ REPEATED STATE DETECTED: Execution loop is repeating without progress.",
+                    "socratic_hint": "Check the loop update and boundary condition. Make sure variables strictly advance towards termination.",
+                }
+            step_warning = stalled_info["warning"]
+            step_hint = stalled_info["socratic_hint"]
 
         # Infer active indices from common index variable names
         active: List[int] = []
@@ -265,7 +306,7 @@ def _trace_in_process(
         if event == "return":
             msg = f"Returned {arg}"
 
-        steps.append({
+        step_dict: Dict[str, Any] = {
             "step": len(steps) + 1,
             "line": lineno,
             "type": step_type,
@@ -278,7 +319,38 @@ def _trace_in_process(
                 "english": msg,
                 "hinglish": f"Line {lineno} execute hui: {line_text or 'return'}."
             },
-        })
+        }
+        if step_warning:
+            step_dict["warning"] = step_warning
+        if step_hint:
+            step_dict["socratic_hint"] = step_hint
+
+        # Check if any local variable is a dict (Hash Map / Two Sum pattern)
+        dict_entries = []
+        for dk, dv in curr_locals.items():
+            if isinstance(dv, dict):
+                dict_entries = [{"key": k, "value": v, "status": "default"} for k, v in list(dv.items())[:10]]
+                break
+
+        has_hashmap = bool(dict_entries or any(k in raw_code.lower() for k in ("two_sum", "twosum", "unordered_map", "hashmap", "dict(")))
+        if has_hashmap:
+            comp_val = curr_locals.get("comp") or curr_locals.get("complement")
+            found_key = None
+            if comp_val is not None:
+                for entry in dict_entries:
+                    if str(entry["key"]) == str(comp_val):
+                        entry["status"] = "found"
+                        found_key = comp_val
+            step_dict["visualizer"] = "array_hashmap"
+            step_dict["hashMapState"] = {
+                "entries": dict_entries,
+                "lookupKey": comp_val,
+                "foundKey": found_key,
+                "complement": comp_val,
+                "target": sample_target,
+            }
+
+        steps.append(step_dict)
         prev_arr = list(curr_arr)
         return tracer
 
@@ -312,12 +384,22 @@ def _trace_in_process(
         return None
 
     notice: Optional[str] = None
+    is_failure = bool(runtime_error or not terminated or repeated_state_detected)
+
     if runtime_error:
         notice = f"Your program stopped with an error: {runtime_error}. Showing the steps up to that point."
         steps[-1]["message"] = f"{steps[-1]['message']}  ⚠ then: {runtime_error}"
+        steps[-1]["warning"] = f"⚠ RUNTIME ERROR: {runtime_error}"
+        steps[-1]["socratic_hint"] = f"Inspect variables at line {steps[-1]['line']} right before execution crashed."
     elif not terminated:
         notice = (f"Stopped after {SOFT_DEADLINE_S:.1f}s: this program did not finish "
                   f"(possible infinite loop). Showing its first {len(steps)} steps.")
+        if stalled_info:
+            steps[-1]["warning"] = stalled_info["warning"]
+            steps[-1]["socratic_hint"] = stalled_info["socratic_hint"]
+        else:
+            steps[-1]["warning"] = "⚠ TIME LIMIT EXCEEDED: Execution did not terminate."
+            steps[-1]["socratic_hint"] = "Check loop termination conditions and ensure indices advance toward termination."
     else:
         if omitted:
             # Program finished; add one closing step carrying the REAL final state.
@@ -343,6 +425,21 @@ def _trace_in_process(
     summary = f"Exact runtime trace captured via Python sys.settrace ({len(steps)} steps)."
     if notice:
         summary += " " + notice
+
+    trace_mode = "failure" if is_failure else "verified"
+    trace_badge = "🔴 FAILURE TRACE" if is_failure else "🟢 VERIFIED TRACE"
+    trace_badge_desc = (
+        f"Captured execution failure: {runtime_error or 'infinite loop / stalled state'}."
+        if is_failure else
+        "Captured from execution state with verified array operations."
+    )
+
+    warnings_list = []
+    if stalled_info:
+        warnings_list.append(stalled_info["warning"])
+    elif runtime_error:
+        warnings_list.append(f"⚠ RUNTIME ERROR: {runtime_error}")
+
     return {
         "algorithm_name": algorithm_name if algorithm_name and algorithm_name != "AI Custom Code" else fn_title,
         "language": "python",
@@ -354,6 +451,12 @@ def _trace_in_process(
         "trace_notice": notice,
         "stdout": stdout_buf,
         "runtime_ms": round((time.monotonic() - t_start) * 1000.0, 2),
+        "visualizer": "array_hashmap" if any(s.get("visualizer") == "array_hashmap" for s in steps) else "array",
+        "trace_mode": trace_mode,
+        "trace_badge": trace_badge,
+        "trace_badge_description": trace_badge_desc,
+        "warnings": warnings_list,
+        "verified": not is_failure,
     }
 
 

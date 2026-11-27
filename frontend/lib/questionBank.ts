@@ -44,6 +44,8 @@ export interface QuestionItem {
   testCases: TestCase[];
   python: string;
   cpp: string;
+  java?: string;
+  hints?: string[];
 }
 
 export const QUESTION_BANK: QuestionItem[] = [
@@ -248,6 +250,14 @@ export const QUESTION_BANK: QuestionItem[] = [
     ],
     python: `def solve(arr, target=19):\n    left, right = 0, len(arr) - 1\n    while left <= right:\n        mid = left + (right - left) // 2\n        if arr[mid] == target:\n            return mid\n        if arr[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1`,
     cpp: `#include <vector>\nusing namespace std;\nint search(vector<int>& arr,int target){\n  int l=0,r=(int)arr.size()-1;\n  while(l<=r){ int m=l+(r-l)/2; if(arr[m]==target) return m; if(arr[m]<target) l=m+1; else r=m-1; }\n  return -1;\n}`,
+    java: `class Solution {\n    public static int search(int[] arr, int target) {\n        int l = 0, r = arr.length - 1;\n        while (l <= r) {\n            int m = l + (r - l) / 2;\n            if (arr[m] == target) return m;\n            if (arr[m] < target) l = m + 1;\n            else r = m - 1;\n        }\n        return -1;\n    }\n}`,
+    hints: [
+      "Level 1 (Socratic): How can you use the fact that the array is already sorted to halve your search candidate space in each step?",
+      "Level 2 (Concept): Maintain two boundary pointers: left = 0 and right = n - 1. Compute mid = left + (right - left) / 2 to avoid overflow.",
+      "Level 3 (Invariant): If arr[mid] < target, target must lie strictly to the right: left = mid + 1. If arr[mid] > target, target lies strictly to the left: right = mid - 1.",
+      "Level 4 (Pseudocode): while left <= right: mid = (left + right)//2; if arr[mid] == target: return mid; elif arr[mid] < target: left = mid + 1; else: right = mid - 1; return -1",
+      "Level 5 (Solution): Standard binary search converges monotonically in O(log n) time and O(1) auxiliary space.",
+    ],
   },
   {
     id: 'bs-lower-bound',
@@ -741,6 +751,14 @@ export const QUESTION_BANK: QuestionItem[] = [
     ],
     python: `def solve(arr, target=9):\n    seen = set()\n    found = 0\n    for x in arr:\n        if target - x in seen:\n            found = 1\n        seen.add(x)\n    arr[0] = found\n    return arr`,
     cpp: `#include <vector>\n#include <unordered_set>\nusing namespace std;\nbool twoSum(vector<int>& arr,int t){ unordered_set<int> s; for(int x:arr){if(s.count(t-x)) return true; s.insert(x);} return false; }`,
+    java: `import java.util.*;\nclass Solution {\n    public static boolean twoSum(int[] arr, int target) {\n        Set<Integer> seen = new HashSet<>();\n        for (int x : arr) {\n            if (seen.contains(target - x)) return true;\n            seen.add(x);\n        }\n        return false;\n    }\n}`,
+    hints: [
+      "Level 1 (Socratic): What relation connects the target, the current element x, and the element needed to reach target?",
+      "Level 2 (Concept): Instead of a nested loop checking all pairs in O(n²), use a Hash Set to store previously seen elements for O(1) complement lookup.",
+      "Level 3 (Invariant): For each item x in arr, compute complement = target - x. Check if complement exists in your set before inserting x.",
+      "Level 4 (Pseudocode): seen = set(); for x in arr: if (target - x) in seen: return True; seen.add(x); return False",
+      "Level 5 (Solution): Maintain a single hash set pass in O(n) time and O(n) auxiliary space.",
+    ],
   },
   {
     id: 'hm-frequency-map',

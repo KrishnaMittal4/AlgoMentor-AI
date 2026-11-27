@@ -60,8 +60,14 @@ PASS                                          FAIL
   - `🟢 VERIFIED TRACE`: State captured genuinely from sandbox execution.
   - `✨ AI SIMULATION`: Structural inference designated clearly when code was not run.
   - `🔴 FAILURE TRACE`: Pinpoints non-progress, loop stalls, or invalid invariants.
-- **C++ Array Insertion Verification**: Accurately tracks step-by-step right-to-left shifting (`50 -> idx 5`, `40 -> idx 4`, `30 -> idx 3`), direct placement (`25 at idx 2`), size expansion (`n = 6`), and flags forward-shift overwrites as `⚠ VALUE LOST`.
-- **Intelligent Debugger**: Identifies Binary Search `left = mid` infinite loop stalls (`⚠ SEARCH SPACE DID NOT SHRINK`) with Socratic hints.
+- **Universal AI Visualization & Hash Map Primitive**:
+  - Supports custom student algorithms via deterministic execution traces and structured visual planning.
+  - First-class `array_hashmap` primitive displaying synchronized array elements alongside dynamic hash table key-value buckets, complement calculations, and instant match detections for Two Sum ($O(n^2) \rightarrow O(n)$).
+- **Multi-Language Visual Debugger Hardening**:
+  - **Python**: Sandboxed `sys.settrace` execution, safe circular-reference serialization, deep collection formatting, and non-terminating loop invariant detection (`⚠ SEARCH SPACE DID NOT SHRINK`).
+  - **C++**: Wandbox/Piston remote & local execution, deterministic right-to-left array shifting verification, forward-shift value-loss detection (`⚠ VALUE LOST`), and binary search stall detection.
+  - **Java**: Dedicated `/api/ai/compile-java` endpoint, class name wrapping/detection, and deterministic pattern tracing matching DSA loop invariants.
+- **Progressive Hints (Levels 1–5)**: Socratic inquiry $\rightarrow$ Concept clue $\rightarrow$ Invariant check $\rightarrow$ Pseudocode $\rightarrow$ Solution blueprint, preventing premature spoilers.
 - **Visualization Modes**: Standard, Detailed (Read/Write indicators), Memory (conceptual 4-byte addresses), and Debug (invariant analysis).
 
 ---

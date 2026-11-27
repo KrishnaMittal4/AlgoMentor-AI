@@ -11,6 +11,7 @@ import { loadExecutionSession, saveExecutionSession } from '../../../lib/executi
 import { learningStore } from '../../../lib/learningStore';
 import { speakText, cancelNarration } from '../../../lib/voice';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 type Step = {
   step: number;
@@ -249,9 +250,29 @@ export default function Debugger() {
               stderr: '',
               runtime_ms: 0,
             }))
+          : language === 'java'
+          ? api<{ compiled: boolean; verdict: string; compile_error?: string | null; stdout: string[]; stderr: string; runtime_ms: number }>('/api/ai/compile-java', {
+              method: 'POST',
+              body: JSON.stringify({ code, input_data: input, target }),
+            }).catch((err) => ({
+              compiled: false,
+              verdict: 'Compiler Unavailable',
+              compile_error: `Java compiler timed out or is unreachable (${err instanceof Error ? err.message : '502'}). Switch to Python for local exact_runtime debugging.`,
+              stdout: [],
+              stderr: '',
+              runtime_ms: 0,
+            }))
           : Promise.resolve(null),
       ]);
-      if (cppRes) setCppCompileInfo(cppRes);
+      const execInfo = cppRes || (language === 'python' ? {
+        compiled: true,
+        verdict: t.trace_mode === 'failure' ? 'Runtime Stalled / Error' : 'Executed',
+        compile_error: null,
+        stdout: t.stdout || [],
+        stderr: t.trace_notice || '',
+        runtime_ms: t.runtime_ms || 0,
+      } : null);
+      if (execInfo) setCppCompileInfo(execInfo);
       setTrace(t);
       saveExecutionSession({
         language,
@@ -341,13 +362,18 @@ export default function Debugger() {
   return (
     <div className="page-container">
       <header style={{ marginBottom: 18 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Bug size={24} color="#f87171" />
-          <span className="eyebrow">VS CODE-STYLE BREAKPOINTS • WATCH • CONSOLE • DIAGNOSTICS</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <Bug size={24} color="#f87171" />
+            <span className="eyebrow">VS CODE-STYLE BREAKPOINTS • WATCH • CONSOLE • DIAGNOSTICS</span>
+          </div>
+          <Link href="/practice" className="btn-secondary" style={{ fontSize: 12, padding: '4px 10px', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+            ← Back to Practice Lab
+          </Link>
         </div>
         <h1 className="heading-xl" style={{ margin: '8px 0 6px' }}>Visual Debugger</h1>
         <p className="body-text">
-          Run Python or C++, click line numbers to set breakpoints, step/continue through execution, watch expressions, and inspect stdout & invariant diagnostics.
+          Run Python, C++, or Java, click line numbers to set breakpoints, step/continue through execution, watch expressions, and inspect stdout & invariant diagnostics.
         </p>
       </header>
 
@@ -664,7 +690,7 @@ export default function Debugger() {
                     </div>
                     {cppCompileInfo && (
                       <span style={{ fontSize: 10, color: cppCompileInfo.compile_error ? '#f87171' : '#64d98b' }}>
-                        g++: {cppCompileInfo.verdict} ({cppCompileInfo.runtime_ms} ms)
+                        {language === 'cpp' ? 'g++' : language === 'java' ? 'javac' : 'Python 3'}: {cppCompileInfo.verdict} ({cppCompileInfo.runtime_ms} ms)
                       </span>
                     )}
                   </div>
@@ -673,7 +699,7 @@ export default function Debugger() {
                       <div style={{ whiteSpace: 'pre-wrap' }}>{cppCompileInfo.compile_error}</div>
                     ) : cppCompileInfo ? (
                       cppCompileInfo.stdout.length === 0 ? (
-                        <span style={{ color: '#5a6378' }}>Compiled &amp; ran cleanly (no cout output).</span>
+                        <span style={{ color: '#5a6378' }}>Executed cleanly (no output).</span>
                       ) : (
                         cppCompileInfo.stdout.map((line, i) => <div key={i}>&gt; {line}</div>)
                       )

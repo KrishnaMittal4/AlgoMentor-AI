@@ -89,6 +89,8 @@ class ExecutionStep(BaseModel):
     narration: Dict[str, str] = Field(default_factory=dict)
     prediction: Optional[Dict[str, Any]] = None
     stdout_upto: int = 0
+    hashMapState: Optional[Dict[str, Any]] = None
+    visualizer: Optional[str] = None
 
 
 class CodeVisualizationResponse(BaseModel):
@@ -100,6 +102,7 @@ class CodeVisualizationResponse(BaseModel):
     explanation_summary: str
     provider_used: str
     status: str = "success"
+    visualizer: Optional[str] = None
     # Phase 3: Explicit Trace Modes
     #   verified   - runtime state genuinely captured
     #   simulation - inferred from recognized patterns
@@ -133,3 +136,20 @@ class CppCompileResponse(BaseModel):
     return_value: Optional[int] = None
     runtime_ms: float = 0.0
     provider_used: str = "piston-g++"
+
+
+class JavaCompileRequest(BaseModel):
+    code: str
+    input_data: Optional[str] = None
+    target: Optional[int] = None
+
+
+class JavaCompileResponse(BaseModel):
+    compiled: bool
+    verdict: str  # Executed | Compile Error | Runtime Error | Time Limit Exceeded
+    compile_error: Optional[str] = None
+    stdout: List[str] = Field(default_factory=list)
+    stderr: str = ""
+    runtime_ms: float = 0.0
+    exit_code: int = 0
+    provider_used: str = "local-java"

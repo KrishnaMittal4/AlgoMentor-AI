@@ -479,11 +479,155 @@ class LocalDeterministicProvider(BaseAIProvider):
         cleaned_for_cmp = re.sub(r'\b(?:set|unordered_set|vector|map|unordered_map|list|array|pair|queue|stack)<[^>]+>', '', cleaned_for_cmp)
         cleaned_for_cmp = cleaned_for_cmp.replace('->', '').replace('<<', '').replace('>>', '')
 
+        is_two_sum = any(kw in code_lower for kw in ["twosum", "two_sum", "unordered_map", "hashmap", "map<", "dict(", "target -", "target-", "complement", "hash_map", "prev_map"]) or ("target" in code_lower and any(m in code_lower for m in ["map", "dict", "find(", "in "]))
         is_dedup_set = any(kw in code_lower for kw in ["set<", "unordered_set", "set(", "duplicate", "unique", "s.insert", "seen.add"])
         is_sort = any(kw in cleaned_for_cmp for kw in ["swap", "bubble", "selection_sort", "insertion_sort", "quicksort", "mergesort", "sorted("]) or bool(re.search(r'\w+\[\w+\]\s*[><]', cleaned_for_cmp))
         is_reverse = "reverse" in code_lower
 
-        if is_dedup_set:
+        if is_two_sum:
+            alg_name = req.algorithm_name if req.algorithm_name and req.algorithm_name != "AI Custom Code" else "Two Sum Hash Map Lookup"
+            curr_arr = list(arr)
+            t = req.target if req.target is not None else (curr_arr[0] + curr_arr[-1] if len(curr_arr) >= 2 else 9)
+            hash_map: Dict[int, int] = {}
+            step_idx = 1
+            loop_line = find_line(["for ", "while "], 2)
+            check_line = find_line(["if ", "complement", "target -", "contains"], loop_line + 1)
+            insert_line = find_line(["[", "put(", "insert("], check_line + 1)
+            done_line = find_line(["return"], len(lines))
+
+            steps.append({
+                "step": step_idx,
+                "line": loop_line,
+                "type": "init",
+                "array": list(curr_arr),
+                "active": [],
+                "vars": {"target": t, "map": "{}"},
+                "visualizer": "array_hashmap",
+                "hashMapState": {
+                    "entries": [],
+                    "lookupKey": None,
+                    "foundKey": None,
+                    "complement": None,
+                    "target": t,
+                },
+                "message": f"Initialize empty Hash Map to find two elements summing to target {t}.",
+                "narration": {
+                    "english": f"We initialize an empty Hash Map for one-pass Two Sum lookup with target {t}.",
+                    "hinglish": f"Hum empty Hash Map initialize kar rahe hain target {t} ke liye One-Pass lookup karne."
+                }
+            })
+
+            found_pair = None
+            for i, val in enumerate(curr_arr[:8]):
+                comp = t - val
+                step_idx += 1
+                is_hit = comp in hash_map
+
+                entries = [{"key": k, "value": v, "status": "found" if is_hit and k == comp else "default"} for k, v in hash_map.items()]
+
+                # Step A: Lookup complement
+                steps.append({
+                    "step": step_idx,
+                    "line": check_line,
+                    "type": "compare",
+                    "array": list(curr_arr),
+                    "active": [i],
+                    "vars": {"i": i, "arr[i]": val, "complement": f"{t} - {val} = {comp}", "found_in_map": is_hit},
+                    "visualizer": "array_hashmap",
+                    "hashMapState": {
+                        "entries": entries,
+                        "lookupKey": comp,
+                        "foundKey": comp if is_hit else None,
+                        "complement": comp,
+                        "target": t,
+                    },
+                    "message": f"Index {i} (val={val}): Complement is {t} - {val} = {comp}. Looking up {comp} in Hash Map...",
+                    "narration": {
+                        "english": f"At index {i}, current value is {val}. We need complement {comp}. Checking Hash Map.",
+                        "hinglish": f"Index {i} par value {val} hai. Complement {comp} ko Hash Map mein check kar rahe hain."
+                    }
+                })
+
+                if is_hit:
+                    prev_i = hash_map[comp]
+                    found_pair = (prev_i, i)
+                    step_idx += 1
+                    steps.append({
+                        "step": step_idx,
+                        "line": done_line,
+                        "type": "found",
+                        "array": list(curr_arr),
+                        "active": [prev_i, i],
+                        "vars": {"result": f"[{prev_i}, {i}]", "sum": f"{curr_arr[prev_i]} + {curr_arr[i]} = {t}"},
+                        "visualizer": "array_hashmap",
+                        "hashMapState": {
+                            "entries": [{"key": k, "value": v, "status": "found" if k == comp else "default"} for k, v in hash_map.items()],
+                            "lookupKey": comp,
+                            "foundKey": comp,
+                            "complement": comp,
+                            "target": t,
+                        },
+                        "message": f"Target found! Complement {comp} exists at index {prev_i}. Returning indices [{prev_i}, {i}].",
+                        "narration": {
+                            "english": f"Found pair! Elements at indices {prev_i} and {i} sum to {t}.",
+                            "hinglish": f"Pair mil gaya! Indices {prev_i} aur {i} ka sum {t} hai."
+                        }
+                    })
+                    break
+                else:
+                    hash_map[val] = i
+                    step_idx += 1
+                    new_entries = [{"key": k, "value": v, "status": "inserted" if k == val else "default"} for k, v in hash_map.items()]
+                    steps.append({
+                        "step": step_idx,
+                        "line": insert_line,
+                        "type": "insert",
+                        "array": list(curr_arr),
+                        "active": [i],
+                        "vars": {"inserted_key": val, "stored_index": i, "map_size": len(hash_map)},
+                        "visualizer": "array_hashmap",
+                        "hashMapState": {
+                            "entries": new_entries,
+                            "lookupKey": None,
+                            "foundKey": None,
+                            "complement": None,
+                            "target": t,
+                        },
+                        "message": f"Complement {comp} not in map. Store key {val} -> index {i} into Hash Map for future lookups.",
+                        "narration": {
+                            "english": f"Complement {comp} not yet seen. We insert key {val} with index {i} into the Hash Map.",
+                            "hinglish": f"Complement {comp} abhi map mein nahi hai. Value {val} ko index {i} ke sath insert kar diya."
+                        }
+                    })
+
+            if not found_pair:
+                step_idx += 1
+                steps.append({
+                    "step": step_idx,
+                    "line": done_line,
+                    "type": "done",
+                    "array": list(curr_arr),
+                    "active": [],
+                    "vars": {"status": "No valid pair found"},
+                    "visualizer": "array_hashmap",
+                    "hashMapState": {
+                        "entries": [{"key": k, "value": v, "status": "default"} for k, v in hash_map.items()],
+                        "lookupKey": None,
+                        "foundKey": None,
+                        "complement": None,
+                        "target": t,
+                    },
+                    "message": f"Finished pass. No two elements in the array sum to {t}.",
+                    "narration": {
+                        "english": f"Scanned all elements. No two numbers sum to {t}.",
+                        "hinglish": f"Saare elements check kar liye. Koi do numbers ka sum {t} nahi bana."
+                    }
+                })
+
+            complexity = {"time": "O(n)", "space": "O(n)"}
+            summary = "One-pass Hash Map lookup reducing Two Sum search complexity from O(n²) to O(n)."
+
+        elif is_dedup_set:
             alg_name = req.algorithm_name if req.algorithm_name and req.algorithm_name != "AI Custom Code" else "Set Deduplication"
             curr_arr = list(arr)
             seen: List[int] = []
@@ -849,7 +993,7 @@ class AIService:
         exactness = "pattern_simulation"   # local fallback simulates keywords; it never runs the code
 
         # 1. Exact sandboxed Python runtime tracing (zero hallucination)
-        if req.language.lower() == "python":
+        if req.language.lower() in ("python", "py", "python3"):
             traced = trace_python_code(
                 code=req.code,
                 input_data=req.input_data,
@@ -861,16 +1005,17 @@ class AIService:
                 provider_used = "python-sys-settrace"
                 exactness = "exact_runtime"
 
-        # 2. Deterministic C++ tracer for recognized placement-style DSA patterns.
+        # 2. Deterministic C++ / Java tracer for recognized placement-style DSA patterns.
         # It accurately tracks reads, writes, pointer moves, shifts, and detects invariant bugs.
-        if not data and req.language.lower() in ("cpp", "c++"):
+        if not data and req.language.lower() in ("cpp", "c++", "cplusplus", "java"):
             traced = trace_cpp_code(
                 code=req.code, input_data=req.input_data, target=req.target,
                 algorithm_name=req.algorithm_name,
             )
             if traced and traced.get("steps"):
                 data = traced
-                provider_used = "cpp-deterministic-pattern-tracer"
+                data["language"] = req.language
+                provider_used = f"{req.language.lower()}-deterministic-pattern-tracer"
                 exactness = "exact_runtime" if traced.get("verified") else "pattern_simulation"
 
         if not data and self.gemini.api_key:
@@ -968,6 +1113,8 @@ class AIService:
                     narration=narration,
                     prediction=s.get("prediction") if isinstance(s.get("prediction"), dict) else None,
                     stdout_upto=int(s.get("stdout_upto") or 0),
+                    hashMapState=s.get("hashMapState") if isinstance(s.get("hashMapState"), dict) else None,
+                    visualizer=str(s.get("visualizer")) if s.get("visualizer") else None,
                 )
             )
 
@@ -996,6 +1143,7 @@ class AIService:
             explanation_summary=str((data or {}).get("explanation_summary") or "Custom code execution trace generated by AlgoMentor AI."),
             provider_used=provider_used,
             status="success",
+            visualizer=str((data or {}).get("visualizer") or ("array_hashmap" if any(s.get("visualizer") == "array_hashmap" for s in raw_steps) else "array")),
             trace_mode=trace_mode,
             trace_badge=trace_badge,
             trace_badge_description=trace_badge_desc,

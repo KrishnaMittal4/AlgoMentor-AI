@@ -526,7 +526,134 @@ export function VisualCanvas({
     );
   }
 
-  // 6. STANDARD ARRAY / SORTING / SEARCHING / SLIDING WINDOW
+  // 6. HASH MAP / TWO SUM VISUALIZER (array_hashmap)
+  if (step.hashMapState || step.visualizer === 'array_hashmap') {
+    const hm = step.hashMapState || { entries: [], lookupKey: null, foundKey: null, complement: null, target: null };
+    const targetVal = hm.target ?? step.vars?.target;
+    const compVal = hm.complement ?? step.vars?.complement;
+    return (
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column' }}>
+        <ExecutionRibbon />
+        <div style={{ width: '100%', padding: '16px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Target & Complement Equation Bar */}
+          <div style={{ background: '#0a0e17', border: '1px solid #1e2637', borderRadius: 10, padding: '10px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12 }}>
+              <span className="eyebrow" style={{ color: '#7c86f8' }}>TWO SUM LOOKUP</span>
+              {targetVal !== undefined && (
+                <span style={{ color: '#eef2ff' }}>Target: <b style={{ color: '#ffb66f' }}>{String(targetVal)}</b></span>
+              )}
+              {compVal !== undefined && (
+                <span style={{ color: '#8e98ae' }}>Complement formula: <b style={{ color: '#9da7ff' }}>{String(compVal)}</b></span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+              {step.type === 'found' ? (
+                <span style={{ background: 'rgba(16,185,129,0.15)', border: '1px solid #10b981', color: '#6ee7b7', padding: '3px 8px', borderRadius: 6, fontWeight: 600 }}>
+                  ✓ Match Found in Map!
+                </span>
+              ) : step.type === 'insert' ? (
+                <span style={{ background: 'rgba(124,134,248,0.15)', border: '1px solid #7c86f8', color: '#9da7ff', padding: '3px 8px', borderRadius: 6, fontWeight: 500 }}>
+                  + Inserted to Map
+                </span>
+              ) : (
+                <span style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid #f59e0b', color: '#fde68a', padding: '3px 8px', borderRadius: 6, fontWeight: 500 }}>
+                  🔍 Probing Hash Map
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Top: Array Stream */}
+          <div style={{ background: '#080b12', border: '1px solid #1e2637', borderRadius: 12, padding: 14 }}>
+            <span className="eyebrow" style={{ marginBottom: 8, display: 'block' }}>INPUT ARRAY (Pointer i)</span>
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '8px 4px' }}>
+              {step.array.map((num, i) => {
+                const isActive = step.active.includes(i);
+                return (
+                  <motion.div
+                    key={i}
+                    layout
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: 8,
+                      border: isActive ? '2px solid #7c86f8' : '1px solid #1e2637',
+                      background: isActive ? 'rgba(124,134,248,0.2)' : '#0d121f',
+                      color: isActive ? '#fff' : '#c3c9d7',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      position: 'relative',
+                      boxShadow: isActive ? '0 0 12px rgba(124,134,248,0.4)' : 'none',
+                    }}
+                  >
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{num}</span>
+                    <span style={{ fontSize: 9, color: '#6b7280', position: 'absolute', bottom: 2 }}>[{i}]</span>
+                    {isActive && (
+                      <span style={{ position: 'absolute', top: -18, fontSize: 9, color: '#7c86f8', fontWeight: 700 }}>
+                        ▼ i
+                      </span>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bottom: Hash Map Key-Value Store */}
+          <div style={{ background: '#080b12', border: '1px solid #1e2637', borderRadius: 12, padding: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="eyebrow">HASH MAP / KEY-VALUE STORE (Value → Index)</span>
+              <span style={{ fontSize: 10, color: '#8e98ae' }}>O(1) Average Lookup</span>
+            </div>
+            {hm.entries.length === 0 ? (
+              <div style={{ padding: '16px', textAlign: 'center', color: '#5a6378', fontSize: 12, border: '1px dashed #1e2637', borderRadius: 8 }}>
+                Hash Map is currently empty. Elements will be inserted as we scan.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {hm.entries.map((entry, idx) => {
+                  const isFound = entry.status === 'found' || String(entry.key) === String(hm.foundKey);
+                  const isInserted = entry.status === 'inserted';
+                  return (
+                    <motion.div
+                      key={idx}
+                      initial={{ scale: 0.85, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.3 }}
+                      style={{
+                        minWidth: 90,
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: isFound ? '2px solid #10b981' : isInserted ? '1.5px solid #7c86f8' : '1px solid #1e2637',
+                        background: isFound ? 'rgba(16,185,129,0.15)' : isInserted ? 'rgba(124,134,248,0.12)' : '#0d121f',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                        boxShadow: isFound ? '0 0 12px rgba(16,185,129,0.35)' : 'none',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#8e98ae' }}>
+                        <span>KEY</span>
+                        <span>VAL</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <b style={{ fontSize: 15, color: isFound ? '#6ee7b7' : '#eef2ff' }}>{entry.key}</b>
+                        <span style={{ fontSize: 12, color: '#7c86f8', fontWeight: 600 }}>idx: {entry.value}</span>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 7. STANDARD ARRAY / SORTING / SEARCHING / SLIDING WINDOW
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column' }}>
       <ExecutionRibbon />

@@ -10,9 +10,12 @@ from schemas.ai import (
     CodeVisualizationResponse,
     CppCompileRequest,
     CppCompileResponse,
+    JavaCompileRequest,
+    JavaCompileResponse,
 )
 from services.ai_service import ai_service
 from services.cpp_compiler import compile_and_run_cpp
+from services.java_compiler import compile_and_run_java
 from services.python_tracer import TraceExecutionError
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -79,3 +82,27 @@ async def compile_cpp(req: CppCompileRequest):
         return CppCompileResponse(**result)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"C++ compiler unavailable: {str(e)}")
+
+
+@router.post("/compile-java", response_model=JavaCompileResponse)
+async def compile_java(req: JavaCompileRequest):
+    try:
+        stdin_data = ""
+        if req.input_data:
+            stdin_data += req.input_data.strip() + "\n"
+        if req.target is not None:
+            stdin_data += str(req.target) + "\n"
+        result = await compile_and_run_java(req.code, stdin_data=stdin_data)
+        stdout_lines = [l for l in (result.get("stdout") or "").splitlines() if l.strip()]
+        return JavaCompileResponse(
+            compiled=bool(result.get("compiled", False)),
+            verdict=str(result.get("verdict", "Executed")),
+            compile_error=result.get("compile_error"),
+            stdout=stdout_lines,
+            stderr=str(result.get("stderr") or ""),
+            runtime_ms=float(result.get("runtime_ms") or 0.0),
+            exit_code=int(result.get("exit_code") or 0),
+            provider_used=str(result.get("provider_used") or "java"),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Java compiler unavailable: {str(e)}")

@@ -257,7 +257,7 @@ function PracticeContent() {
       setHintText(res.hint);
     } catch {
       setHintLevelLabel(`Level ${nextHints}`);
-      setHintText(`Think about the ${challenge.pattern} invariant for ${challenge.name} and test edge cases like 1-element inputs.`);
+      setHintText(challenge.hints?.[nextHints - 1] || `Think about the ${challenge.pattern} invariant for ${challenge.name} and test edge cases like 1-element inputs.`);
     } finally {
       setHintLoading(false);
       learningStore
