@@ -415,6 +415,3 @@ Generates 15 optimized production routes with 0 TypeScript or Webpack errors.
 5. Verify `GET /health` returns `{"status": "ok"}`.
 
 ---
-
-## License
-MIT License. Built for rigorous software engineering, AI, and DSA education.
