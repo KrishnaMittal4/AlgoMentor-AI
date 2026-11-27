@@ -94,11 +94,13 @@ function PracticeContent() {
   const [customInput, setCustomInput] = useState('');
   const [customTarget, setCustomTarget] = useState('');
   const [challenge, setChallenge] = useState<QuestionItem>(QUESTION_BANK[0]);
-  const [language, setLanguage] = useState<'cpp' | 'python'>('python');
+  const [language, setLanguage] = useState<'cpp' | 'python' | 'java'>('python');
   const [code, setCode] = useState(QUESTION_BANK[0].python);
   const [trace, setTrace] = useState<Trace | null>(null);
   const [testResults, setTestResults] = useState<TestResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionData, setSubmissionData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [hintsUsed, setHintsUsed] = useState(0);
@@ -172,7 +174,10 @@ function PracticeContent() {
     return ok ? 'pass' : 'review';
   }, [trace, finalStep, challenge, testResults]);
 
-  const getStarter = (c: QuestionItem, lang: 'cpp' | 'python', isBlank: boolean) => {
+  const getStarter = (c: QuestionItem, lang: 'cpp' | 'python' | 'java', isBlank: boolean) => {
+    if (lang === 'java') {
+      return `import java.util.*;\n\nclass Solution {\n    public static void main(String[] args) {\n        // Input array: [${c.input}]\n        int[] arr = {${c.input}};\n        // Write your ${c.pattern} solution here\n        System.out.println(Arrays.toString(arr));\n    }\n}`;
+    }
     if (!isBlank) return lang === 'cpp' ? c.cpp : c.python;
     return lang === 'python'
       ? `def solve(arr${c.target !== undefined ? `, target=${c.target}` : ''}):\n    # Write your ${c.pattern} solution here\n    return arr`
@@ -184,17 +189,19 @@ function PracticeContent() {
     setCode(getStarter(c, language, blankMode));
     setTrace(null);
     setTestResults([]);
+    setSubmissionData(null);
     setError(null);
     setHintText(null);
     setHintsUsed(0);
     setMasteryDelta(null);
   };
 
-  const switchLang = (l: 'cpp' | 'python') => {
+  const switchLang = (l: 'cpp' | 'python' | 'java') => {
     setLanguage(l);
     setCode(getStarter(challenge, l, blankMode));
     setTrace(null);
     setTestResults([]);
+    setSubmissionData(null);
     setError(null);
   };
 
@@ -474,6 +481,65 @@ function PracticeContent() {
     }
   };
 
+  const submitSolution = async () => {
+    setSubmitting(true);
+    setError(null);
+    setTrace(null);
+    setSubmissionData(null);
+    try {
+      const payload = {
+        code,
+        language,
+        problem_statement: challenge.prompt,
+        test_cases: challenge.testCases.map(tc => ({
+          label: tc.label,
+          input: tc.input,
+          expected_output: challenge.id === 'bs-standard' ? (tc.target !== undefined ? String(tc.target) : tc.input) : JSON.stringify(tc.expected),
+          is_edge: tc.isEdge,
+        })),
+        target: challenge.target,
+      };
+      const res = await api<any>('/api/code/submit', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setSubmissionData(res);
+      if (res.review) {
+        setCodeReview(res.review);
+      }
+      if (res.tests?.results) {
+        setTestResults(
+          res.tests.results.map((r: any) => ({
+            label: r.label,
+            input: r.input,
+            expected: challenge.expected,
+            isEdge: r.is_edge,
+            passed: r.status === 'passed',
+            verdict: r.status === 'passed' ? 'Accepted' : (r.status === 'timeout' ? 'Time Limit Exceeded' : (r.status === 'compilation_error' ? 'Compile Error' : (r.status === 'runtime_error' ? 'Runtime Error' : 'Wrong Answer'))),
+            runtimeMs: r.execution_time_ms,
+            actual: r.actual_output ? [r.actual_output] : undefined,
+            error: r.error,
+          }))
+        );
+      }
+      if (res.visual_debug_session) {
+        saveExecutionSession({
+          language,
+          code,
+          input: res.visual_debug_session.input_data,
+          target: res.visual_debug_session.target,
+          trace: { algorithm_name: challenge.algorithm, language, steps: [], provider_used: 'submission-error', explanation_summary: res.visual_debug_session.failure_reason, events: [] },
+          selectedStep: 0,
+          source: 'practice',
+        });
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Submission failed. Please verify that the backend is running.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="page-container">
       <header style={{ marginBottom: 18 }}>
@@ -602,14 +668,14 @@ function PracticeContent() {
                 >
                   {blankMode ? 'Show Reference' : 'Start Blank'}
                 </button>
-                {(['python', 'cpp'] as const).map(l => (
+                {(['python', 'cpp', 'java'] as const).map(l => (
                   <button
                     key={l}
                     className="btn-secondary"
                     onClick={() => switchLang(l)}
-                    style={{ borderColor: language === l ? '#7c86f8' : '#1e2637' }}
+                    style={{ borderColor: language === l ? '#7c86f8' : '#1e2637', color: language === l ? '#eef2ff' : undefined }}
                   >
-                    {l === 'cpp' ? 'C++' : 'Python'}
+                    {l === 'cpp' ? 'C++' : l === 'java' ? 'Java' : 'Python'}
                   </button>
                 ))}
               </div>
@@ -634,9 +700,13 @@ function PracticeContent() {
             />
 
             <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              <button className="btn-primary" onClick={run} disabled={loading}>
+              <button className="btn-primary" onClick={submitSolution} disabled={submitting || loading} style={{ background: '#6366f1' }}>
+                {submitting ? <Loader2 size={15} /> : <CheckCircle2 size={15} />}{' '}
+                {submitting ? 'Evaluating Submission...' : 'Submit (All Tests)'}
+              </button>
+              <button className="btn-secondary" onClick={run} disabled={loading || submitting}>
                 {loading ? <Loader2 size={15} /> : <Play size={15} />}{' '}
-                {loading ? 'Running Test Suite...' : `Run & Trace (${challenge.testCases.length} tests)`}
+                {loading ? 'Running Trace...' : `Run & Trace`}
               </button>
               <button className="btn-secondary" onClick={requestHint} disabled={hintLoading}>
                 <Lightbulb size={15} style={{ color: '#fbbf24' }} />{' '}
@@ -693,20 +763,49 @@ function PracticeContent() {
             </div>
             {codeReview && (
               <div style={{ marginTop: 12, padding: 14, borderRadius: 8, border: '1px solid #7c86f8', background: 'rgba(124,134,248,0.07)', fontSize: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <b style={{ color: '#eef2ff', fontSize: 14 }}>AI Code Review: {codeReview.overall_score}/100</b>
-                  <span style={{ color: '#9da7ff', fontSize: 11 }}>
-                    {codeReview.detected_pattern} · {codeReview.estimated_time_complexity} / {codeReview.estimated_space_complexity}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                  {Object.entries(codeReview.scores).map(([k, v]) => (
-                    <span key={k} style={{ padding: '3px 7px', borderRadius: 4, background: '#111724', color: '#c3c9d7', fontSize: 10 }}>
-                      {k.replace(/_/g, ' ')}: <b style={{ color: '#64d98b' }}>{v}/10</b>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+                  <b style={{ color: '#eef2ff', fontSize: 14 }}>AI CODE REVIEW: {codeReview.overall_score}/100</b>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span style={{ background: '#111724', border: '1px solid #275747', padding: '2px 8px', borderRadius: 4, color: '#64d98b', fontSize: 11 }}>
+                      TIME: {codeReview.estimated_time_complexity || 'O(n)'}
                     </span>
+                    <span style={{ background: '#111724', border: '1px solid #1e2637', padding: '2px 8px', borderRadius: 4, color: '#9da7ff', fontSize: 11 }}>
+                      SPACE: {codeReview.estimated_space_complexity || 'O(1)'}
+                    </span>
+                    <span style={{ background: '#111724', border: '1px solid #7c86f8', padding: '2px 8px', borderRadius: 4, color: '#c3c9d7', fontSize: 11 }}>
+                      PATTERN: {codeReview.detected_pattern}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 6, marginBottom: 10 }}>
+                  {Object.entries(codeReview.scores || {}).map(([k, v]) => (
+                    <div key={k} style={{ padding: '6px 8px', borderRadius: 6, background: '#0b0f19', border: '1px solid #1e2637' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#8e98ae' }}>
+                        <span>{k.replace(/_/g, ' ')}</span>
+                        <b style={{ color: (v as number) >= 8 ? '#64d98b' : (v as number) >= 6 ? '#fbbf24' : '#f87171' }}>{v}/10</b>
+                      </div>
+                      <div style={{ height: 4, background: '#1e2637', borderRadius: 2, marginTop: 4, overflow: 'hidden' }}>
+                        <div style={{ width: `${Math.min(100, ((v as number) / 10) * 100)}%`, height: '100%', background: (v as number) >= 8 ? '#64d98b' : (v as number) >= 6 ? '#fbbf24' : '#f87171' }} />
+                      </div>
+                    </div>
                   ))}
                 </div>
-                <div style={{ color: '#c3c9d7' }}>{codeReview.personalized_explanation}</div>
+                <div style={{ color: '#d8deee', marginBottom: 6 }}>{codeReview.personalized_explanation}</div>
+                {codeReview.strengths?.length > 0 && (
+                  <div style={{ color: '#86efac', fontSize: 11, marginTop: 4 }}>
+                    <b>Strengths:</b> {codeReview.strengths.join(' • ')}
+                  </div>
+                )}
+                {codeReview.problems?.length > 0 && (
+                  <div style={{ color: '#fca5a5', fontSize: 11, marginTop: 3 }}>
+                    <b>Issues:</b> {codeReview.problems.join(' • ')}
+                  </div>
+                )}
+                {codeReview.optimization_suggestions?.length > 0 && (
+                  <div style={{ color: '#93c5fd', fontSize: 11, marginTop: 3 }}>
+                    <b>Optimization:</b> {codeReview.optimization_suggestions.join(' • ')}
+                  </div>
+                )}
               </div>
             )}
             {/* Custom Test Input */}
@@ -838,6 +937,42 @@ function PracticeContent() {
                         {r.actual && <div>Out: [{r.actual.join(', ')}]</div>}
                         <div>Exp: [{r.expected.join(', ')}]</div>
                         {r.error && <div>Err: {r.error}</div>}
+                        <button
+                          className="btn-secondary"
+                          style={{
+                            fontSize: 10,
+                            padding: '4px 8px',
+                            marginTop: 6,
+                            borderColor: '#f87171',
+                            color: '#fecaca',
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 4,
+                          }}
+                          onClick={() => {
+                            saveExecutionSession({
+                              language,
+                              code,
+                              input: r.input,
+                              target: challenge.target,
+                              trace: {
+                                algorithm_name: challenge.algorithm,
+                                language,
+                                steps: [],
+                                provider_used: 'failed-test',
+                                explanation_summary: r.error || `Failed test: ${r.label}. Inspect pointer updates or invariant checks.`,
+                                events: [],
+                              },
+                              selectedStep: 0,
+                              source: 'practice',
+                            });
+                            router.push('/playground/debugger');
+                          }}
+                        >
+                          🐞 Visualize Failure in Debugger →
+                        </button>
                       </div>
                     )}
                   </motion.div>

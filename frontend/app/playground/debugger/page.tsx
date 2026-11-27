@@ -72,6 +72,20 @@ const PY = `def buggy_search(arr, target=31):
             right = mid - 1
     return -1`;
 
+const JAVA = `import java.util.*;
+class BuggySearch {
+    public static int search(int[] arr, int target) {
+        int left = 0, right = arr.length - 1;
+        while (left < right) {
+            int mid = (left + right) / 2;
+            if (arr[mid] == target) return mid;
+            if (arr[mid] < target) left = mid; // BUG: search space does not shrink
+            else right = mid - 1;
+        }
+        return -1;
+    }
+}`;
+
 function analyze(trace: Trace, code: string): Finding[] {
   const f: Finding[] = [];
   const seen = new Map<string, Step>();
@@ -125,7 +139,7 @@ function analyze(trace: Trace, code: string): Finding[] {
 
 export default function Debugger() {
   const router = useRouter();
-  const [language, setLanguage] = useState<'cpp' | 'python'>('python');
+  const [language, setLanguage] = useState<'cpp' | 'python' | 'java'>('python');
   const [code, setCode] = useState(PY);
   const [input, setInput] = useState('3, 7, 12, 19, 24, 31');
   const [target, setTarget] = useState(31);
@@ -191,9 +205,9 @@ export default function Debugger() {
     return 'undef';
   };
 
-  const switchLang = (l: 'cpp' | 'python') => {
+  const switchLang = (l: 'cpp' | 'python' | 'java') => {
     setLanguage(l);
-    setCode(l === 'cpp' ? CPP : PY);
+    setCode(l === 'cpp' ? CPP : l === 'java' ? JAVA : PY);
     setTrace(null);
     setIdx(0);
     setError(null);
@@ -331,14 +345,14 @@ export default function Debugger() {
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <span className="eyebrow">SOURCE CODE</span>
             <div style={{ display: 'flex', gap: 6 }}>
-              {(['python', 'cpp'] as const).map(l => (
+              {(['python', 'cpp', 'java'] as const).map(l => (
                 <button
                   key={l}
                   className="btn-secondary"
                   onClick={() => switchLang(l)}
                   style={{ borderColor: language === l ? '#f87171' : '#1e2637' }}
                 >
-                  {l === 'cpp' ? 'C++' : 'Python'}
+                  {l === 'cpp' ? 'C++' : l === 'java' ? 'Java' : 'Python'}
                 </button>
               ))}
             </div>

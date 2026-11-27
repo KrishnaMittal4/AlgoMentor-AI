@@ -62,7 +62,16 @@ class EmbeddingService:
             return None
         try:
             from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(self.model_name, local_files_only=False)
+            # Try loading cached weights first without network hanging
+            try:
+                self._model = SentenceTransformer(self.model_name, local_files_only=True)
+            except Exception:
+                # If not cached locally and in offline mode, fall straight back to TF-IDF
+                if LIGHTWEIGHT_MODE or not os.getenv("GEMINI_API_KEY"):
+                    self._model = None
+                    self.backend_used = "tfidf-fallback"
+                    return None
+                self._model = SentenceTransformer(self.model_name, local_files_only=False)
             self.backend_used = f"sentence-transformers:{self.model_name}"
             logger.info("Loaded SentenceTransformer model: %s", self.model_name)
         except Exception as exc:

@@ -77,6 +77,27 @@ AlgoMentor AI answers:
 - Spaced repetition "Review Today" system with **Easy (7d)**, **Good (3d)**, and **Hard (1d)** review scheduling.
 - Full recruiter sandbox demo mode (no mandatory login required to inspect any feature).
 
+### 12. Student Code Intelligence Engine (Phase 1)
+- **Secure Multi-Language Execution**: Executes student submissions across **Python**, **C++**, and **Java** in isolated sandboxes with strict AST validation, memory limits, and timeout controls (never inside the main backend process).
+- **Test-Case Runner**: Runs visible and hidden test suites against submissions, normalizing whitespace formatting without masking semantic discrepancies.
+- **Deterministic Error Classification**: Categorizes failures into 13 distinct compiler, runtime, and algorithmic types (e.g. `Incorrect Boundary Update`, `Index Out of Bounds`, `Infinite Loop`) with confidence levels and source attribution.
+- **Hybrid Complexity Analyzer**: Inspects AST loop nesting, binary-search halving steps, recursion branching, and collection allocations to estimate $O(1)$, $O(\log n)$, $O(n)$, $O(n \log n)$, and $O(n^2)$ complexity deterministically.
+- **DSA Pattern Detection**: Ranks pattern candidates (Binary Search, Sliding Window, Two Pointers, Dynamic Programming, etc.) using TF-IDF and Logistic Regression embeddings.
+- **Deterministic Code Review**: Calculates transparent objective scores (/100) combining Correctness (30%), Efficiency (25%), Code Quality (15%), Edge Cases (15%), and Pattern Usage (15%).
+- **AI Edge-Case Generator**: Generates categorized test cases (Normal, Boundary, Edge, Adversarial) to expose latent bugs.
+- **Visual Failure Debugging**: Automatically bridges failing test cases into the Visual Debugger, highlighting the exact source line and explaining why the invariant broke (e.g., `SEARCH SPACE DID NOT SHRINK`).
+
+```mermaid
+flowchart TD
+    SC["Student Code (Python / C++ / Java)"] --> EE["Execution Engine (Subprocess / Sandbox)"]
+    EE --> TR["Test Case Runner"]
+    TR --> EA["Error Analyzer (13 Categories)"]
+    TR --> CP["Complexity Analyzer + Pattern Detector"]
+    EA --> CR["AI Code Review (Deterministic Scoring)"]
+    CP --> CR
+    EA --> VD["Visual Debugger (Line Highlight + Invariants)"]
+```
+
 ---
 
 ## Tech Stack

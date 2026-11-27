@@ -1,30 +1,27 @@
 """
-Phase 1 — Unified Student Code Intelligence Engine
-Pipeline:
-  Student Code -> Language Detection -> Execute -> Error Classification ->
-  Complexity Analysis -> Code Quality Analysis -> Pattern Detection -> Structured Review
+AlgoMentor AI — Student Code Intelligence Engine (Phase 1)
+Orchestrates:
+  Student Code -> Language Normalization -> Secure Execution -> Test Case Runner
+  -> Error Classifier -> Complexity Analyzer -> DSA Pattern Detector
+  -> Deterministic Code Reviewer -> AI Edge-Case Generator -> Visual Debugger Hook
 """
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any, Dict, List, Optional
 
-from services.cpp_compiler import compile_and_run_cpp
+from services.code_executor import (
+    CodeSecurityError,
+    UnsupportedLanguageError,
+    execute_code,
+    normalize_language,
+    run_test_cases,
+)
+from services.complexity_analyzer import analyze_complexity
 from services.error_classifier import classify_error
-from services.nlp_service import explain_complexity_nl
 from services.pattern_ml import pattern_ml_classifier
-from services.python_tracer import trace_python_code, TraceExecutionError
-
-
-def detect_language(code: str, hint: Optional[str] = None) -> str:
-    if hint and hint.lower() in ("python", "cpp", "java"):
-        return hint.lower()
-    c = code or ""
-    if "public class " in c or "System.out.println" in c:
-        return "java"
-    if "#include" in c or "std::" in c or "vector<" in c or "using namespace std" in c:
-        return "cpp"
-    return "python"
+from services.python_tracer import trace_python_code
 
 
 def _analyze_code_quality(code: str, language: str) -> Dict[str, Any]:
@@ -35,20 +32,329 @@ def _analyze_code_quality(code: str, language: str) -> Dict[str, Any]:
     if len(lines) <= 2:
         issues.append("Very minimal implementation; verify all edge cases are handled.")
     else:
-        strengths.append("Concise, readable structure.")
+        strengths.append("Structured, readable flow.")
 
     if language == "python" and "def " in code:
-        strengths.append("Encapsulated in a reusable function.")
+        strengths.append("Clean function encapsulation with descriptive identifier.")
     elif language in ("cpp", "java") and ("{" in code and "}" in code):
-        strengths.append("Structured block scoping.")
+        strengths.append("Standard block scoping with structured braces.")
 
     if re.search(r"==\s*True|==\s*False", code):
-        issues.append("Avoid redundant `== True` / `== False` comparisons.")
+        issues.append("Avoid redundant `== True` or `== False` comparisons; use direct boolean evaluation.")
     if re.search(r"\bexcept\s*:", code):
-        issues.append("Bare `except:` can hide real bugs; catch specific exceptions.")
+        issues.append("Bare `except:` can swallow unexpected system exceptions; catch specific exceptions.")
+    if language == "cpp" and "using namespace std;" in code and len(lines) > 20:
+        issues.append("Consider scoping standard library identifiers (`std::`) in production headers.")
 
-    score = max(4, min(10, 9 - len(issues) * 2))
+    score = max(3, min(10, 9 - len(issues) * 2))
     return {"score": score, "issues": issues, "strengths": strengths}
+
+
+def explain_failing_test(
+    failing_test: Dict[str, Any],
+    code: str,
+    language: str,
+    detected_pattern: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Generate educational analysis for a failing test case:
+    Input, Expected, Actual, Error Type, Likely Cause, Relevant Code, Suggested Socratic Hint.
+    Does NOT give away the direct answer code.
+    """
+    inp = str(failing_test.get("input", ""))
+    exp = str(failing_test.get("expected_output", ""))
+    act = str(failing_test.get("actual_output", ""))
+    status = failing_test.get("status", "wrong_answer")
+    raw_err = failing_test.get("error") or ""
+
+    classified = classify_error(error_message=raw_err or status, code=code, verdict=status)
+    category = classified["category"]
+
+    likely_cause = classified["explanation"]
+    relevant_code = classified["possible_location"]
+    hint = classified["hint"]
+
+    # Pattern-specific contextual hints
+    pat = (detected_pattern or "").lower()
+    if "binary" in pat:
+        if "left = mid" in code and "left = mid + 1" not in code:
+            likely_cause = "Binary-search interval stopped shrinking because integer division rounded down."
+            relevant_code = "left = mid"
+            hint = "When mid == left, which boundary must strictly advance past mid?"
+        elif "<" in code and "<=" not in code:
+            likely_cause = "Loop terminated before inspecting the single remaining candidate."
+            relevant_code = "while left < right:"
+            hint = "What happens when left and right point to the same index (e.g. array of length 1)?"
+
+    return {
+        "input": inp,
+        "expected": exp,
+        "actual": act if act else (raw_err or status),
+        "status": status,
+        "error_type": category,
+        "confidence": classified["confidence"],
+        "likely_cause": likely_cause,
+        "relevant_code_area": relevant_code,
+        "suggested_hint": hint,
+        "visual_debug_recommended": status in ("wrong_answer", "timeout", "runtime_error"),
+    }
+
+
+def generate_test_cases(
+    problem_statement: str,
+    pattern: Optional[str] = None,
+    code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Generate validated, categorized test cases:
+    Normal, Boundary, Edge, Adversarial.
+    """
+    pat = (pattern or "").lower()
+    if not pat and (problem_statement or code):
+        pat = pattern_ml_classifier.predict(f"{problem_statement} {code or ''}")["recommended_pattern"].lower()
+
+    normal = [
+        {"label": "Standard mixed input", "input": "8, 3, 6, 1, 5", "expected_output": "1, 3, 5, 6, 8", "is_edge": False, "why": "Typical mixed-order sequence"},
+        {"label": "Already sorted", "input": "1, 2, 3, 4, 5", "expected_output": "1, 2, 3, 4, 5", "is_edge": False, "why": "Verifies already-ordered behavior"},
+    ]
+    boundary = [
+        {"label": "Empty input", "input": "[]", "expected_output": "[]", "is_edge": True, "why": "Verifies null/empty guard"},
+        {"label": "Single element", "input": "42", "expected_output": "42", "is_edge": True, "why": "Checks loop termination on n=1"},
+        {"label": "Two elements inverted", "input": "9, 2", "expected_output": "2, 9", "is_edge": True, "why": "Minimal swap/inversion pair"},
+    ]
+    edge = [
+        {"label": "All duplicates", "input": "5, 5, 5, 5", "expected_output": "5, 5, 5, 5", "is_edge": True, "why": "Catches strict inequality `<` vs `<=` bugs"},
+        {"label": "Negative & zero", "input": "-7, 0, -3, 4, 0", "expected_output": "-7, -3, 0, 0, 4", "is_edge": True, "why": "Tests negative numbers and multiple zeros"},
+    ]
+    adversarial = [
+        {"label": "Reverse sorted", "input": "10, 8, 6, 4, 2, 0", "expected_output": "0, 2, 4, 6, 8, 10", "is_edge": True, "why": "Worst-case comparisons and transitions"},
+        {"label": "Large values", "input": "1000000, -1000000, 999999", "expected_output": "-1000000, 999999, 1000000", "is_edge": True, "why": "Checks integer range and overflow assumptions"},
+    ]
+
+    if "binary" in pat:
+        normal = [
+            {"label": "Target in middle", "input": "2, 5, 8, 12, 16, 23\n12", "expected_output": "3", "is_edge": False, "why": "Standard binary search hit in middle"}
+        ]
+        boundary = [
+            {"label": "Target at index 0", "input": "2, 5, 8, 12\n2", "expected_output": "0", "is_edge": True, "why": "Leftmost boundary element"},
+            {"label": "Target at last index", "input": "2, 5, 8, 12\n12", "expected_output": "3", "is_edge": True, "why": "Rightmost boundary element"},
+            {"label": "Single element match", "input": "7\n7", "expected_output": "0", "is_edge": True, "why": "One-element array hit"},
+        ]
+        edge = [
+            {"label": "Target missing (smaller than all)", "input": "2, 5, 8, 12\n1", "expected_output": "-1", "is_edge": True, "why": "Target smaller than minimum value"},
+            {"label": "Target missing (larger than all)", "input": "2, 5, 8, 12\n99", "expected_output": "-1", "is_edge": True, "why": "Target larger than maximum value"},
+        ]
+        adversarial = [
+            {"label": "Target missing (in gap)", "input": "2, 5, 8, 12\n6", "expected_output": "-1", "is_edge": True, "why": "Target falls inside an array interval gap"},
+            {"label": "Large monotonic array", "input": "1, 3, 5, 7, 9, 11, 13, 15, 17, 19\n17", "expected_output": "8", "is_edge": True, "why": "Monotonic expansion test"},
+        ]
+
+    return {
+        "detected_pattern": pat or "general",
+        "normal_cases": normal,
+        "boundary_cases": boundary,
+        "edge_cases": edge,
+        "adversarial_cases": adversarial,
+    }
+
+
+def compute_code_review(
+    code: str,
+    language: str,
+    test_summary: Dict[str, Any],
+    complexity: Dict[str, Any],
+    pattern_res: Dict[str, Any],
+    error_info: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Deterministic scoring formula:
+      - Correctness: /10 based on (passed / total) test cases
+      - Efficiency: /10 based on complexity match with target pattern
+      - Code Quality: /10 based on static structural checks
+      - Edge Cases: /10 based on edge-case test pass rate
+      - Pattern Usage: /10 based on classifier confidence and structural cues
+      Overall = round(correctness*3.0 + efficiency*2.5 + code_quality*1.5 + edge_cases*1.5 + pattern_usage*1.5)
+    """
+    total = max(1, test_summary.get("total_tests", 1))
+    passed = test_summary.get("passed_tests", 0)
+    correctness = round((passed / total) * 10, 1)
+
+    # Edge cases pass rate
+    edge_tests = [r for r in test_summary.get("results", []) if r.get("is_edge")]
+    if edge_tests:
+        edge_passed = sum(1 for r in edge_tests if r.get("status") == "passed")
+        edge_score = round((edge_passed / len(edge_tests)) * 10, 1)
+    else:
+        edge_score = 8.0 if ("len(" in code or "size()" in code or "length" in code) else 5.0
+
+    # Efficiency
+    est_time = complexity.get("time_complexity", "unknown")
+    if est_time in ("O(1)", "O(log n)"):
+        efficiency = 10.0
+    elif est_time in ("O(n)", "O(n log n)"):
+        efficiency = 9.0
+    elif est_time == "O(n²)":
+        efficiency = 6.5
+    elif est_time == "O(2^n)" or est_time == "O(n³)":
+        efficiency = 4.0
+    else:
+        efficiency = 7.0
+
+    # Quality
+    quality = _analyze_code_quality(code, language)
+    quality_score = float(quality["score"])
+
+    # Pattern usage
+    pat_conf = pattern_res.get("confidence", 0.5)
+    pattern_score = min(10.0, round(pat_conf * 10 + 2.0, 1))
+
+    # Overall calculation
+    overall = round(
+        correctness * 3.0
+        + efficiency * 2.5
+        + quality_score * 1.5
+        + edge_score * 1.5
+        + pattern_score * 1.5
+    )
+    overall = max(10, min(100, overall))
+
+    strengths = list(quality["strengths"])
+    if correctness >= 8.0:
+        strengths.append(f"Strong correctness ({passed}/{total} tests passed).")
+    if efficiency >= 9.0:
+        strengths.append(f"Efficient time complexity ({est_time}).")
+    if pattern_score >= 8.0:
+        strengths.append(f"Demonstrates clear {pattern_res.get('recommended_pattern', 'algorithmic')} pattern.")
+
+    issues = list(quality["issues"])
+    if error_info:
+        issues.append(f"{error_info['category']}: {error_info['explanation']}")
+    elif passed < total:
+        issues.append(f"Failed {total - passed} test case(s). Review edge cases and interval bounds.")
+
+    optimizations: List[str] = []
+    if est_time == "O(n²)":
+        optimizations.append(
+            f"Consider {pattern_res.get('recommended_pattern')} to reduce O(n²) toward {pattern_res.get('time_complexity_target', 'O(n)')}."
+        )
+    if not optimizations:
+        optimizations.append("Current time and space complexity are well-aligned with the target pattern.")
+
+    missed_edges: List[str] = []
+    if edge_score < 7.0:
+        missed_edges.append("Verify empty input `[]` and single-element `[x]` behavior.")
+        missed_edges.append("Check duplicate values, zero values, and negative inputs.")
+
+    return {
+        "overall_score": overall,
+        "scoring_formula": "Overall = Correctness(30%) + Efficiency(25%) + CodeQuality(15%) + EdgeCases(15%) + PatternUsage(15%)",
+        "scores": {
+            "correctness": correctness,
+            "efficiency": efficiency,
+            "code_quality": quality_score,
+            "edge_case_handling": edge_score,
+            "dsa_pattern_usage": pattern_score,
+        },
+        "strengths": strengths,
+        "issues": issues,
+        "optimization_suggestions": optimizations,
+        "missed_edge_cases": missed_edges,
+        "personalized_explanation": (
+            f"Your solution achieved {overall}/100. "
+            + (f"Focus on fixing {error_info['category']} ({error_info['hint']})." if error_info else "Good job! All test invariants verified.")
+        ),
+    }
+
+
+async def submit_student_code(
+    code: str,
+    language: str,
+    problem_statement: str,
+    test_cases: Optional[List[Dict[str, Any]]] = None,
+    custom_input: Optional[str] = None,
+    target: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Unified Phase 1 Submission Pipeline:
+    1. Language normalization & validation
+    2. Test case generation / execution
+    3. Error classification if failing
+    4. Complexity analysis
+    5. DSA Pattern detection
+    6. Structured Code Review
+    7. Visual Debugger Hook
+    """
+    norm_lang = normalize_language(language)
+    submission_id = str(uuid.uuid4())
+
+    # Build test cases if not provided
+    if not test_cases:
+        gen = generate_test_cases(problem_statement, code=code)
+        all_cases = gen["normal_cases"] + gen["boundary_cases"] + gen["edge_cases"]
+        test_cases = all_cases
+
+    # 1. Execute Test Suite
+    test_summary = await run_test_cases(code, norm_lang, test_cases)
+
+    # 2. Complexity Analysis
+    complexity = analyze_complexity(code, norm_lang)
+
+    # 3. DSA Pattern Detection
+    pattern_res = pattern_ml_classifier.predict(f"{problem_statement} {code[:400]}")
+
+    # 4. Error Analysis & Failing Test Explanation
+    failing_test = next((r for r in test_summary["results"] if r.get("status") != "passed"), None)
+    error_analysis = None
+    failure_explanation = None
+    visual_debug_ready = False
+    visual_debug_session = None
+
+    if failing_test:
+        failure_explanation = explain_failing_test(
+            failing_test=failing_test,
+            code=code,
+            language=norm_lang,
+            detected_pattern=pattern_res["recommended_pattern"],
+        )
+        error_analysis = classify_error(
+            error_message=failing_test.get("error") or failing_test.get("status"),
+            code=code,
+            verdict=failing_test.get("status"),
+        )
+        visual_debug_ready = True
+        visual_debug_session = {
+            "code": code,
+            "language": norm_lang,
+            "input_data": failing_test.get("input"),
+            "target": target,
+            "algorithm": pattern_res["recommended_pattern"],
+            "failure_reason": failure_explanation["likely_cause"],
+            "suggested_hint": failure_explanation["suggested_hint"],
+        }
+
+    # 5. Deterministic Code Review
+    review = compute_code_review(
+        code=code,
+        language=norm_lang,
+        test_summary=test_summary,
+        complexity=complexity,
+        pattern_res=pattern_res,
+        error_info=error_analysis,
+    )
+
+    return {
+        "submission_id": submission_id,
+        "language": norm_lang,
+        "tests": test_summary,
+        "error_analysis": error_analysis,
+        "failure_explanation": failure_explanation,
+        "complexity": complexity,
+        "patterns": pattern_res.get("top_predictions", []),
+        "detected_pattern": pattern_res.get("recommended_pattern"),
+        "review": review,
+        "visual_debug_available": visual_debug_ready,
+        "visual_debug_session": visual_debug_session,
+    }
 
 
 async def review_student_code(
@@ -59,142 +365,43 @@ async def review_student_code(
     target: Optional[int] = None,
     expected_array: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
-    lang = detect_language(code, language)
-    complexity = explain_complexity_nl(code, lang)
-    quality = _analyze_code_quality(code, lang)
-    pattern_res = pattern_ml_classifier.predict(f"{problem_statement or ''} {code[:300]}")
+    """Compatibility wrapper preserving existing /api/intelligence/review behavior."""
+    norm_lang = normalize_language(language or "python")
+    test_cases = [
+        {
+            "label": "Provided Input",
+            "input": input_data or "",
+            "expected_output": json.dumps(expected_array) if expected_array else "",
+            "is_edge": False,
+        }
+    ]
+    res = await submit_student_code(
+        code=code,
+        language=norm_lang,
+        problem_statement=problem_statement or "Array manipulation DSA challenge",
+        test_cases=test_cases if input_data else None,
+        custom_input=input_data,
+        target=target,
+    )
 
-    # Execute safely in isolated subprocess / sandbox
-    exec_ok = False
-    runtime_error: Optional[str] = None
-    actual_arr: List[int] = []
-    terminated = True
-
-    if lang == "python":
-        try:
-            traced = trace_python_code(code, input_data, target)
-            if traced:
-                terminated = bool(traced.get("terminated", True))
-                actual_arr = traced["steps"][-1]["array"] if traced.get("steps") else []
-                exec_ok = terminated and (expected_array is None or actual_arr == expected_array)
-                if not terminated:
-                    runtime_error = traced.get("trace_notice") or "Program did not terminate."
-            else:
-                runtime_error = "Code could not be executed safely in Python sandbox."
-        except TraceExecutionError as exc:
-            runtime_error = str(exc)
-            terminated = False
-    elif lang == "cpp":
-        try:
-            cres = await compile_and_run_cpp(code, input_data, target)
-            exec_ok = cres.get("compiled", False) and cres.get("verdict") == "Executed"
-            actual_arr = cres.get("final_array", [])
-            if not cres.get("compiled"):
-                runtime_error = cres.get("compile_error") or "Compilation failed"
-            elif cres.get("verdict") != "Executed":
-                runtime_error = cres.get("stderr") or cres.get("verdict")
-        except Exception as exc:
-            runtime_error = f"C++ sandbox unavailable: {exc}"
-    else:
-        runtime_error = "Java execution requires Docker judge; static analysis completed."
-
-    err_info = classify_error(error_message=runtime_error, code=code) if runtime_error else None
-
-    correctness = 10 if exec_ok else (4 if terminated and not runtime_error else 2)
-    efficiency = 9 if complexity["time_complexity"] in ("O(1)", "O(log n)", "O(n)", "O(n log n)") else 6
-    pattern_score = 9 if pattern_res["confidence"] >= 0.6 else 7
-    edge_score = 8 if ("len(" in code or "size()" in code) else 5
-
-    overall = round((correctness * 3.0 + efficiency * 2.5 + quality["score"] * 1.5 + pattern_score * 1.5 + edge_score * 1.5))
-    overall = max(10, min(100, overall))
-
-    strengths = list(quality["strengths"])
-    if exec_ok:
-        strengths.append("Passed execution cleanly on provided input.")
-    if efficiency >= 9:
-        strengths.append(f"Good time complexity ({complexity['time_complexity']}).")
-
-    problems = list(quality["issues"])
-    if err_info:
-        problems.append(f"{err_info['error_type']}: {err_info['explanation']}")
-
-    missed_edges: List[str] = []
-    if "len(" in code and "<= 1" not in code and "< 2" not in code:
-        missed_edges.append("Verify empty `[]` and single-element `[x]` inputs.")
-    if not missed_edges:
-        missed_edges.append("Check duplicate values and negative numbers.")
-
-    optimizations: List[str] = []
-    if complexity["time_complexity"] == "O(n²)":
-        optimizations.append(f"Consider {pattern_res['recommended_pattern']} to reduce O(n²) toward {pattern_res['time_complexity_target']}.")
-    if not optimizations:
-        optimizations.append("Complexity is already well-aligned with the target pattern.")
-
+    # Flatten for backward compatibility
+    rev = res["review"]
     return {
-        "language": lang,
-        "overall_score": overall,
-        "scores": {
-            "correctness": correctness,
-            "efficiency": efficiency,
-            "code_quality": quality["score"],
-            "dsa_pattern_usage": pattern_score,
-            "edge_case_handling": edge_score,
-        },
-        "detected_algorithm": pattern_res["recommended_pattern"],
-        "detected_pattern": pattern_res["recommended_pattern"],
-        "estimated_time_complexity": complexity["time_complexity"],
-        "estimated_space_complexity": complexity["space_complexity"],
-        "complexity_explanation": complexity["explanation"],
-        "strengths": strengths,
-        "problems": problems,
-        "missed_edge_cases": missed_edges,
-        "optimization_suggestions": optimizations,
-        "error_classification": err_info,
-        "personalized_explanation": (
-            f"Your {lang.upper()} code aligns with {pattern_res['recommended_pattern']} "
-            f"({complexity['time_complexity']} time, {complexity['space_complexity']} space). "
-            + (err_info["beginner_breakdown"]["hint"] if err_info else "Focus on edge-case robustness next.")
-        ),
-    }
-
-
-def generate_test_cases(
-    problem_statement: str,
-    pattern: Optional[str] = None,
-    code: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Generate categorized Normal, Boundary, Edge, and Adversarial test cases."""
-    pat = (pattern or "").lower()
-    if not pat and (problem_statement or code):
-        pat = pattern_ml_classifier.predict(f"{problem_statement} {code or ''}")["recommended_pattern"].lower()
-
-    normal = [
-        {"label": "Standard unsorted", "input": "8, 3, 6, 1, 5", "why": "Typical mixed-order array"},
-        {"label": "Sorted ascending", "input": "1, 2, 3, 4, 5", "why": "Verifies already-ordered behavior"},
-    ]
-    boundary = [
-        {"label": "Empty array", "input": "[]", "why": "Checks null/empty guard"},
-        {"label": "Single element", "input": "42", "why": "Checks loop termination on n=1"},
-        {"label": "Two elements", "input": "9, 2", "why": "Minimal swap/comparison pair"},
-    ]
-    edge = [
-        {"label": "All duplicates", "input": "5, 5, 5, 5", "why": "Catches strict `<` vs `<=` bugs"},
-        {"label": "Negative & zero", "input": "-7, 0, -3, 4, 0", "why": "Tests sign and zero handling"},
-    ]
-    adversarial = [
-        {"label": "Reverse sorted", "input": "10, 8, 6, 4, 2, 0", "why": "Worst-case swaps/comparisons"},
-        {"label": "Large values", "input": "1000000, -1000000, 999999", "why": "Checks overflow/range assumptions"},
-    ]
-
-    if "binary" in pat:
-        normal = [{"label": "Target in middle", "input": "2, 5, 8, 12, 16, 23", "target": 12, "why": "Standard binary search hit"}]
-        boundary.append({"label": "Target at index 0", "input": "2, 5, 8, 12", "target": 2, "why": "Leftmost boundary"})
-        edge.append({"label": "Target missing", "input": "2, 5, 8, 12", "target": 7, "why": "Verifies -1 return without infinite loop"})
-
-    return {
-        "detected_pattern": pat or "general",
-        "normal_cases": normal,
-        "boundary_cases": boundary,
-        "edge_cases": edge,
-        "adversarial_cases": adversarial,
+        "language": norm_lang,
+        "overall_score": rev["overall_score"],
+        "scores": rev["scores"],
+        "detected_algorithm": res["detected_pattern"],
+        "detected_pattern": res["detected_pattern"],
+        "estimated_time_complexity": res["complexity"]["time_complexity"],
+        "estimated_space_complexity": res["complexity"]["space_complexity"],
+        "complexity_explanation": res["complexity"]["explanation"],
+        "strengths": rev["strengths"],
+        "problems": rev["issues"],
+        "missed_edge_cases": rev["missed_edge_cases"],
+        "optimization_suggestions": rev["optimization_suggestions"],
+        "error_classification": res["error_analysis"],
+        "personalized_explanation": rev["personalized_explanation"],
+        "tests": res["tests"],
+        "visual_debug_available": res["visual_debug_available"],
+        "visual_debug_session": res["visual_debug_session"],
     }

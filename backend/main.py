@@ -3,7 +3,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
-from routes import health, ai, progress, revision, learning, nlp, intelligence
+from routes import health, ai, progress, revision, learning, nlp, intelligence, code
 
 app = FastAPI(
     title="AlgoMentor AI Backend",
@@ -29,6 +29,7 @@ app.include_router(revision.router)
 app.include_router(learning.router)
 app.include_router(nlp.router)
 app.include_router(intelligence.router)
+app.include_router(code.router)
 
 
 @app.get("/")
