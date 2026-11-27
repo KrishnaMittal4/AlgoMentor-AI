@@ -463,8 +463,11 @@ async def run_test_cases(
     pass_pct = round((passed_count / total * 100), 1) if total > 0 else 0.0
 
     return {
+        "total": total,
         "total_tests": total,
+        "passed": passed_count,
         "passed_tests": passed_count,
+        "failed": total - passed_count,
         "failed_tests": total - passed_count,
         "pass_percentage": pass_pct,
         "results": results,

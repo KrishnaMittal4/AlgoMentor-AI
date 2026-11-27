@@ -96,6 +96,89 @@ export interface LearningAnalysisResult {
   graph_trace: Array<{ node: string; status: string; ms: number }>;
 }
 
+export interface MistakeItem {
+  id?: string;
+  mistake_key: string;
+  topic: string;
+  pattern?: string;
+  occurrence_count: number;
+  recent_count: number;
+  severity: 'low' | 'medium' | 'high';
+  trend: 'new' | 'recurring' | 'improving' | 'chronic';
+  title: string;
+  description: string;
+  remedy: string;
+  last_context?: string;
+}
+
+export interface SkillMasteryItem {
+  topic?: string;
+  pattern?: string;
+  title?: string;
+  mastery_score: number;
+  attempts_count: number;
+  confidence_level: 'not_assessed' | 'low' | 'medium' | 'high';
+  status: 'assessed' | 'not_assessed';
+}
+
+export interface LearnerProfile {
+  readiness: {
+    overall_score: number;
+    topic_coverage_score: number;
+    core_mastery_score: number;
+    pattern_score: number;
+    independent_rate_score: number;
+    revision_retention_score: number;
+    assessed_topics_count: number;
+    total_core_topics: number;
+    confidence: 'not_assessed' | 'calibrating' | 'confident';
+  };
+  topics: SkillMasteryItem[];
+  patterns: SkillMasteryItem[];
+  stats: {
+    total_attempts: number;
+    passed_attempts: number;
+    independent_solves: number;
+    hinted_solves: number;
+    success_rate: number;
+    independence_rate: number;
+  };
+  recent_attempts: Array<{
+    id: string;
+    problem_title: string;
+    language: string;
+    status: string;
+    tests_passed: number;
+    tests_total: number;
+    estimated_time?: string;
+    estimated_space?: string;
+    pattern?: string;
+    topic?: string;
+    review_score?: number;
+    created_at: string;
+  }>;
+}
+
+export interface RoadmapTask {
+  type: 'revision' | 'practice';
+  title: string;
+  topic: string;
+  difficulty?: string;
+  estimated_minutes: number;
+  priority: 'high' | 'medium' | 'low';
+  reason: string;
+  action: string;
+}
+
+export interface PersonalizedRoadmap {
+  title: string;
+  total_time_minutes: number;
+  tasks_count: number;
+  tasks: RoadmapTask[];
+  recommendations: Recommendation[];
+  active_mistakes_focus: string[];
+}
+
 // ----------------------------------------------------------------
 // Keys
 // ----------------------------------------------------------------
@@ -269,6 +352,50 @@ export const learningStore = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic, action }),
+      });
+    } catch { /* offline — ignore */ }
+  },
+
+  /** Fetch full unified learner profile (Phase 2). */
+  async fetchLearnerProfile(): Promise<LearnerProfile | null> {
+    try {
+      const res = await fetch(`${API_BASE}/learning/profile`);
+      if (!res.ok) return null;
+      return (await res.json()) as LearnerProfile;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Fetch personalized daily roadmap & time budget (Phase 2). */
+  async fetchRoadmap(): Promise<PersonalizedRoadmap | null> {
+    try {
+      const res = await fetch(`${API_BASE}/learning/roadmap`);
+      if (!res.ok) return null;
+      return (await res.json()) as PersonalizedRoadmap;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Fetch student mistake memory records (Phase 2). */
+  async fetchMistakes(): Promise<{ mistakes: MistakeItem[]; summary: any } | null> {
+    try {
+      const res = await fetch(`${API_BASE}/learning/mistakes`);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  /** Record outcome of revision attempt (Phase 2). */
+  async recordRevisionResult(topic: string, outcome: 'remembered' | 'forgot' | 'skipped'): Promise<void> {
+    try {
+      await fetch(`${API_BASE}/learning/revision-result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, outcome }),
       });
     } catch { /* offline — ignore */ }
   },

@@ -1,38 +1,20 @@
 """
-Phase 4 — BKT Mastery Update Node
-Deterministic: extends the existing BKT implementation to track
-algorithm, pattern, and concept mastery separately.
+Phase 2 / Phase 4 — BKT Mastery Update Node
+Deterministic: extends BKT to track topic, pattern, and concept mastery separately
+with assistance/hint weighting, confidence levels, and structured profile persistence.
 No LLM involved.
 """
 from __future__ import annotations
 import time
+from datetime import datetime
 from learning.state import LearningState
 from learning.store import learning_store
-
-# BKT hyper-parameters (same as existing progress_service)
-P_T = 0.15   # learning transition rate
-P_G = 0.20   # guess probability
-P_S = 0.10   # slip probability
+from learning.bkt import calculate_bkt_posterior, get_confidence_level
 
 
 def _bkt_update(current_pct: float, correct: bool) -> float:
-    """
-    Bayesian Knowledge Tracing posterior update.
-    current_pct: 0.0 – 100.0
-    Returns updated value in same range.
-    """
-    p_l = max(0.05, min(0.99, current_pct / 100.0))
-    if correct:
-        num = p_l * (1.0 - P_S)
-        den = num + (1.0 - p_l) * P_G
-        p_post = num / den if den > 0 else p_l
-        p_new = p_post + (1.0 - p_post) * P_T
-    else:
-        num = p_l * P_S
-        den = num + (1.0 - p_l) * (1.0 - P_G)
-        p_post = num / den if den > 0 else p_l
-        p_new = p_post + (1.0 - p_post) * (P_T * 0.4)
-    return round(max(0.0, min(100.0, p_new * 100.0)), 2)
+    """Backward compatibility alias for Phase 4 tests."""
+    return calculate_bkt_posterior(current_pct, is_correct=correct)
 
 
 # Which event types map to a "correct" BKT signal
@@ -57,8 +39,9 @@ FAILURE_EVENTS = {
 
 def update_mastery(state: LearningState) -> LearningState:
     """
-    Node 3: Apply BKT updates to algorithm / pattern / concept mastery tracks.
-    Loads current mastery from store, updates, persists, and writes to state.
+    Node 3: Apply BKT updates to algorithm / topic / pattern / concept mastery tracks.
+    Loads current mastery and structured profiles from store, updates with hint discounting,
+    persists, and writes back to state.
     """
     t0 = time.time()
     ev = state.event
@@ -77,33 +60,76 @@ def update_mastery(state: LearningState) -> LearningState:
         state.graph_trace.append({"node": "update_mastery", "status": "neutral_event", "ms": 0})
         return state
 
-    # Load current mastery from store
+    hints_used = getattr(ev, "hints_used", 0) or 0
+    now = datetime.utcnow().isoformat()
+
+    # Load current raw mastery map & structured profiles
     current = learning_store.get_mastery()
+    topic_profiles = learning_store.get_topic_profiles()
+    pattern_profiles = learning_store.get_pattern_profiles()
+
     state.current_mastery = dict(current)
     updates: dict = {}
 
-    # --- Algorithm mastery ---
-    algo_key = f"algo:{state.algorithm}"
+    # --- Algorithm / Topic mastery ---
+    algo = state.algorithm or "general_dsa"
+    algo_key = f"algo:{algo}"
     algo_before = current.get(algo_key, 50.0)
-    algo_after = _bkt_update(algo_before, correct)
+    algo_after = calculate_bkt_posterior(algo_before, correct, hints_used=hints_used)
     updates[algo_key] = algo_after
+
+    # Update structured topic profile
+    topic_data = topic_profiles.get(algo, {
+        "name": algo,
+        "mastery_score": algo_before,
+        "attempts_count": 0,
+        "independent_solves": 0,
+        "hinted_solves": 0,
+        "confidence_level": "not_assessed",
+    })
+    topic_data["mastery_score"] = algo_after
+    topic_data["attempts_count"] = topic_data.get("attempts_count", 0) + 1
+    if correct:
+        if hints_used == 0:
+            topic_data["independent_solves"] = topic_data.get("independent_solves", 0) + 1
+        else:
+            topic_data["hinted_solves"] = topic_data.get("hinted_solves", 0) + 1
+    topic_data["confidence_level"] = get_confidence_level(topic_data["attempts_count"])
+    topic_data["last_assessed_at"] = now
+    topic_profiles[algo] = topic_data
 
     # --- Pattern mastery ---
     if state.pattern:
-        pat_key = f"pattern:{state.pattern}"
+        pat = state.pattern
+        pat_key = f"pattern:{pat}"
         pat_before = current.get(pat_key, 50.0)
-        pat_after = _bkt_update(pat_before, correct)
+        pat_after = calculate_bkt_posterior(pat_before, correct, hints_used=hints_used)
         updates[pat_key] = pat_after
+
+        pat_data = pattern_profiles.get(pat, {
+            "name": pat,
+            "mastery_score": pat_before,
+            "attempts_count": 0,
+            "confidence_level": "not_assessed",
+        })
+        pat_data["mastery_score"] = pat_after
+        pat_data["attempts_count"] = pat_data.get("attempts_count", 0) + 1
+        pat_data["confidence_level"] = get_confidence_level(pat_data["attempts_count"])
+        pat_data["last_assessed_at"] = now
+        pattern_profiles[pat] = pat_data
 
     # --- Concept mastery ---
     if state.concept:
         con_key = f"concept:{state.concept}"
         con_before = current.get(con_key, 50.0)
-        con_after = _bkt_update(con_before, correct)
+        con_after = calculate_bkt_posterior(con_before, correct, hints_used=hints_used)
         updates[con_key] = con_after
 
-    # Persist
+    # Persist all updates
     learning_store.save_mastery(updates)
+    learning_store.save_topic_profiles(topic_profiles)
+    learning_store.save_pattern_profiles(pattern_profiles)
+
     state.updated_mastery = {**current, **updates}
 
     elapsed = round((time.time() - t0) * 1000, 1)

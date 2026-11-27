@@ -1,14 +1,14 @@
 """
-Phase 4 — Local Learning Store
-In-memory persistence layer with clean interface.
-Designed to be replaced by Supabase in Phase 5 without touching UI components.
+Phase 2 / Phase 4 — Learning Store
+Persistence layer with clean repository pattern.
+Supports local JSON storage in .learning_data with Supabase compatibility hooks.
 """
 from __future__ import annotations
 
 import json
 import os
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from learning.state import Weakness, RevisionPlanItem
 
@@ -40,8 +40,9 @@ def _save_json(filename: str, data: Any) -> None:
 
 class LearningStore:
     """
-    Repository layer for all learning persistence.
-    Replace _load_json/_save_json with Supabase calls in Phase 5.
+    Repository layer for all learning persistence:
+    events, submission attempts, mistake memory, mastery profiles,
+    recommendations, and spaced revision plans.
     """
 
     # ------------------------------------------------------------------
@@ -52,14 +53,64 @@ class LearningStore:
         events = _load_json("events.json", [])
         event_dict.setdefault("timestamp", datetime.utcnow().isoformat())
         events.append(event_dict)
-        # Keep last 500 events
         _save_json("events.json", events[-500:])
 
     def get_events(self) -> List[Dict[str, Any]]:
         return _load_json("events.json", [])
 
     # ------------------------------------------------------------------
-    # Mastery
+    # User Submission Attempts (Phase 2)
+    # ------------------------------------------------------------------
+
+    def append_attempt(self, attempt_dict: Dict[str, Any]) -> None:
+        attempts = _load_json("attempts.json", [])
+        attempt_dict.setdefault("created_at", datetime.utcnow().isoformat())
+        attempts.append(attempt_dict)
+        _save_json("attempts.json", attempts[-500:])
+
+    def get_attempts(self, user_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        attempts = _load_json("attempts.json", [])
+        if user_id:
+            attempts = [a for a in attempts if a.get("user_id") == user_id]
+        return attempts[-limit:]
+
+    # ------------------------------------------------------------------
+    # Mistake Memory (Phase 2)
+    # ------------------------------------------------------------------
+
+    def get_mistakes(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        mistakes = _load_json("mistakes.json", [])
+        if user_id:
+            mistakes = [m for m in mistakes if m.get("user_id") == user_id]
+        return mistakes
+
+    def save_mistakes(self, mistakes: List[Dict[str, Any]]) -> None:
+        _save_json("mistakes.json", mistakes)
+
+    # ------------------------------------------------------------------
+    # Topic & Pattern Mastery Profiles (Phase 2)
+    # ------------------------------------------------------------------
+
+    def get_topic_profiles(self, user_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+        profiles = _load_json("topic_profiles.json", {})
+        return profiles
+
+    def save_topic_profiles(self, profiles: Dict[str, Dict[str, Any]]) -> None:
+        current = self.get_topic_profiles()
+        current.update(profiles)
+        _save_json("topic_profiles.json", current)
+
+    def get_pattern_profiles(self, user_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+        profiles = _load_json("pattern_profiles.json", {})
+        return profiles
+
+    def save_pattern_profiles(self, profiles: Dict[str, Dict[str, Any]]) -> None:
+        current = self.get_pattern_profiles()
+        current.update(profiles)
+        _save_json("pattern_profiles.json", current)
+
+    # ------------------------------------------------------------------
+    # Raw Legacy Mastery Map (algo:*, pattern:*, concept:*)
     # ------------------------------------------------------------------
 
     def get_mastery(self) -> Dict[str, float]:
@@ -103,9 +154,14 @@ class LearningStore:
     def get_revision_history(self) -> List[Dict[str, Any]]:
         return _load_json("revision_history.json", [])
 
-    def record_revision_completion(self, topic: str, action: str) -> None:
+    def record_revision_completion(self, topic: str, action: str, outcome: str = "remembered") -> None:
         history = _load_json("revision_history.json", [])
-        history.append({"topic": topic, "action": action, "timestamp": datetime.utcnow().isoformat()})
+        history.append({
+            "topic": topic,
+            "action": action,
+            "outcome": outcome,
+            "timestamp": datetime.utcnow().isoformat()
+        })
         _save_json("revision_history.json", history[-200:])
 
     # ------------------------------------------------------------------
@@ -127,9 +183,13 @@ class LearningStore:
 
     def reset(self) -> None:
         """Clear all in-memory / file state. Used in tests."""
-        for fname in ["events.json", "mastery.json", "weaknesses.json",
-                      "recommendations.json", "revision_plan.json",
-                      "revision_history.json", "activity_history.json"]:
+        for fname in [
+            "events.json", "attempts.json", "mistakes.json",
+            "topic_profiles.json", "pattern_profiles.json",
+            "mastery.json", "weaknesses.json",
+            "recommendations.json", "revision_plan.json",
+            "revision_history.json", "activity_history.json"
+        ]:
             try:
                 os.remove(_path(fname))
             except FileNotFoundError:

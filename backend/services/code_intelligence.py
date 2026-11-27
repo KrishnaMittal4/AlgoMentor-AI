@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import re
 import uuid
+import logging
+from datetime import datetime
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("algomentor.intelligence")
 
 from services.code_executor import (
     CodeSecurityError,
@@ -342,6 +346,88 @@ async def submit_student_code(
         error_info=error_analysis,
     )
 
+    # 6. Phase 2 Personal AI Mentor Bridge: Mistake Memory, Attempts & Learning Graph
+    learning_feedback = None
+    try:
+        from learning.store import learning_store
+        from learning.mistake_memory import mistake_engine
+        from learning.graph import run_learning_graph
+        from learning.state import LearningEvent
+
+        is_passed = (test_summary.get("passed", 0) == test_summary.get("total", 0)) and (test_summary.get("total", 0) > 0)
+        status = "passed" if is_passed else (
+            "compilation_error" if (error_analysis or {}).get("category") == "compilation_error" else "wrong_answer"
+        )
+
+        detected_pat = pattern_res.get("recommended_pattern") or "General DSA"
+        topic_slug = detected_pat.lower().replace(" ", "_").replace("&", "and")
+        p_stmt_low = (problem_statement or "").lower()
+        if "binary" in p_stmt_low or "search" in p_stmt_low:
+            topic_slug = "binary_search"
+        elif "window" in p_stmt_low:
+            topic_slug = "sliding_window"
+        elif "pointer" in p_stmt_low:
+            topic_slug = "two_pointers"
+
+        # Update Mistake Memory
+        existing_mistakes = learning_store.get_mistakes()
+        updated_mistake, all_mistakes = mistake_engine.process_attempt_mistake(
+            user_id="demo-user",
+            topic=topic_slug,
+            pattern=detected_pat,
+            error_category=error_analysis.get("category") if error_analysis else None,
+            failure_reason=failure_explanation.get("likely_cause") if failure_explanation else None,
+            existing_mistakes=existing_mistakes,
+            is_success=is_passed,
+        )
+        learning_store.save_mistakes(all_mistakes)
+
+        # Record User Attempt
+        attempt_record = {
+            "id": submission_id,
+            "user_id": "demo-user",
+            "problem_id": (problem_statement or "practice")[:40].strip().replace(" ", "_").lower(),
+            "problem_title": (problem_statement or "Practice Problem")[:60].strip(),
+            "language": norm_lang,
+            "code": code,
+            "status": status,
+            "tests_passed": test_summary.get("passed", 0),
+            "tests_total": test_summary.get("total", 0),
+            "estimated_time": complexity.get("time_complexity", "Unknown"),
+            "estimated_space": complexity.get("space_complexity", "Unknown"),
+            "pattern": detected_pat,
+            "topic": topic_slug,
+            "error_category": error_analysis.get("category") if error_analysis else None,
+            "hints_used": 0,
+            "review_score": review.get("overall_score", 0),
+            "created_at": datetime.utcnow().isoformat(),
+        }
+        learning_store.append_attempt(attempt_record)
+
+        # Dispatch Event to LangGraph Learning Pipeline
+        ev = LearningEvent(
+            event_type="PRACTICE_SUCCESS" if is_passed else "PRACTICE_FAILURE",
+            algorithm=topic_slug,
+            pattern=detected_pat,
+            concept=(error_analysis or {}).get("category") or "correctness",
+            difficulty="medium",
+            outcome="success" if is_passed else "failure",
+            hints_used=0,
+            error_category=(error_analysis or {}).get("category"),
+            score=test_summary.get("passed", 0) / max(1, test_summary.get("total", 1)),
+            source_feature="practice",
+            metadata={"submission_id": submission_id},
+        )
+        l_state = run_learning_graph(ev)
+        learning_feedback = {
+            "updated_mastery": (l_state.updated_mastery or {}).get(f"algo:{topic_slug}"),
+            "detected_weaknesses_count": len(l_state.detected_weaknesses or []),
+            "interventions_triggered": getattr(l_state, "needs_intervention", False),
+            "active_mistake": updated_mistake,
+        }
+    except Exception as e:
+        logger.warning(f"Phase 2 learning loop dispatch non-fatal failure: {e}")
+
     return {
         "submission_id": submission_id,
         "language": norm_lang,
@@ -354,6 +440,7 @@ async def submit_student_code(
         "review": review,
         "visual_debug_available": visual_debug_ready,
         "visual_debug_session": visual_debug_session,
+        "learning_feedback": learning_feedback,
     }
 
 

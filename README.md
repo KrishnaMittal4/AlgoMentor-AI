@@ -98,6 +98,27 @@ flowchart TD
     EA --> VD["Visual Debugger (Line Highlight + Invariants)"]
 ```
 
+### 13. Personal AI Mentor, Mistake Memory & Adaptive Learning (Phase 2)
+- **Persistent Mistake Memory**: Tracks recurring coding habits across submissions (e.g. `boundary_handling`, `wrong_update`, `off_by_one`, `infinite_loop`, `wrong_base_case`), scoring severity (`low`, `medium`, `high`) and tracking trajectory (`new`, `recurring`, `chronic`, `improving`).
+- **BKT Knowledge Tracing with Assistance Weighting**: Updates posterior skill mastery probabilities deterministically ($P(L_0)=0.20, P(T)=0.15, P(G)=0.20, P(S)=0.10$). Heavily factors in assistance: independent solves receive full transition gain, while hint-assisted solves receive discounted updates.
+- **Statistical Confidence Levels**: Distinguishes sample size (`not_assessed`, `low`, `medium`, `high`), preventing false 0% metrics during cold-start.
+- **Overall DSA Readiness Engine**: Computes a deterministic 0–100% readiness gauge: Topic Coverage (25%), Core Mastery (30%), Pattern Recognition (20%), Independent Solve Rate (15%), and Revision Retention (10%).
+- **Adaptive Daily Roadmap**: Dynamically generates targeted practice and revision schedules with time budgets (~30–45 min), providing machine-readable pedagogical rationales.
+- **Spaced Repetition (Leitner Intervals)**: Automatically schedules concept reviews (1d, 3d, 7d, 14d, 30d) prioritizing chronic mistake remedies.
+
+```mermaid
+flowchart TD
+    SA["Student Attempt (Practice / Debugger)"] --> P1["Phase 1 Code Intelligence"]
+    P1 --> MD["Mistake Detection & Normalization"]
+    MD --> MM["Mistake Memory (Severity + Trend Engine)"]
+    MM --> BKT["BKT Mastery Engine (Topic / Pattern / Concept)"]
+    BKT --> WP["Weakness Profile & Readiness Score"]
+    WP --> RE["Adaptive Recommendation Engine (Multi-Factor Ranking)"]
+    RE --> RM["Personalized Daily Roadmap (Time Budget + Reasons)"]
+    RM --> SR["Spaced Revision Planner (Leitner Intervals)"]
+    SR -.-> SA
+```
+
 ---
 
 ## Tech Stack
