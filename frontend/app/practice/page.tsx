@@ -1,9 +1,10 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertCircle, CheckCircle2, Code2, Lightbulb, Loader2, Play, Sparkles, Target, Volume2, VolumeX, XCircle } from 'lucide-react';
+import { AlertCircle, Brain, CheckCircle2, Code2, Lightbulb, Loader2, Play, Sparkles, Target, Volume2, VolumeX, XCircle } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { normalizeTrace } from '../../lib/trace-events';
 import { saveExecutionSession } from '../../lib/execution-session';
@@ -806,6 +807,41 @@ function PracticeContent() {
                     <b>Optimization:</b> {codeReview.optimization_suggestions.join(' • ')}
                   </div>
                 )}
+              </div>
+            )}
+            {submissionData?.learning_feedback && (
+              <div style={{ marginTop: 10, padding: 12, borderRadius: 8, border: '1px solid #275747', background: 'rgba(39,87,71,0.18)', fontSize: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Brain size={14} style={{ color: '#64d98b' }} />
+                    <b style={{ color: '#eef2ff' }}>Personal AI Mentor Feedback</b>
+                  </div>
+                  {submissionData.learning_feedback.updated_mastery !== undefined && (
+                    <span style={{ color: '#64d98b', fontSize: 11, background: '#0b0f19', padding: '2px 8px', borderRadius: 4, border: '1px solid #275747' }}>
+                      Topic Mastery: {submissionData.learning_feedback.updated_mastery.toFixed(0)}%
+                    </span>
+                  )}
+                </div>
+                {submissionData.learning_feedback.active_mistake && (
+                  <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 6, background: '#0b0f19', border: '1px solid #374151' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ color: '#f87171', fontWeight: 600 }}>
+                        ⚠️ Mistake Memory: {submissionData.learning_feedback.active_mistake.title}
+                      </span>
+                      <span style={{ fontSize: 10, textTransform: 'uppercase', color: '#ffb66f' }}>
+                        {submissionData.learning_feedback.active_mistake.severity} severity · {submissionData.learning_feedback.active_mistake.trend}
+                      </span>
+                    </div>
+                    <p style={{ color: '#94a3b8', fontSize: 11, margin: 0 }}>
+                      <b>Mentor Remedy:</b> {submissionData.learning_feedback.active_mistake.remedy}
+                    </p>
+                  </div>
+                )}
+                <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+                  <Link href="/progress" style={{ color: '#9da7ff', fontSize: 11, textDecoration: 'underline' }}>
+                    View full learning profile &amp; roadmap →
+                  </Link>
+                </div>
               </div>
             )}
             {/* Custom Test Input */}

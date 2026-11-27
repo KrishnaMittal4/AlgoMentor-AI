@@ -26,20 +26,46 @@ class ProgressService:
         self.topics = list(DEFAULT_TOPICS)
 
     def get_user_progress(self) -> UserProgressResponse:
+        from learning.store import learning_store
+
+        topic_profiles = learning_store.get_topic_profiles()
+        raw_mastery = learning_store.get_mastery()
+        attempts = learning_store.get_attempts()
+
+        active_topics = []
+        for t in self.topics:
+            t_data = TopicProgressItem(**t.dict())
+            t_key = t.topic_id
+            if t_key in topic_profiles:
+                p = topic_profiles[t_key]
+                t_data.mastery_score = int(round(p.get("mastery_score", t.mastery_score)))
+                t_data.problems_solved = max(t.problems_solved, p.get("independent_solves", 0) + p.get("hinted_solves", 0))
+            elif f"algo:{t_key}" in raw_mastery:
+                t_data.mastery_score = int(round(raw_mastery[f"algo:{t_key}"]))
+
+            if t_data.mastery_score >= 80:
+                t_data.status = "mastered"
+            elif t_data.mastery_score >= 60:
+                t_data.status = "practicing"
+            else:
+                t_data.status = "learning"
+            active_topics.append(t_data)
+
         # Sort topics to find weak areas
-        sorted_by_mastery = sorted(self.topics, key=lambda t: t.mastery_score)
+        sorted_by_mastery = sorted(active_topics, key=lambda t: t.mastery_score)
         weak_topics = [t.topic_name for t in sorted_by_mastery[:3]]
         recommended = sorted_by_mastery[0].topic_name
 
+        xp_bonus = len(attempts) * 25
         return UserProgressResponse(
             user_id="demo-learner-01",
-            xp=self.user_xp,
+            xp=self.user_xp + xp_bonus,
             streak_days=self.streak_days,
-            topics=self.topics,
+            topics=active_topics,
             weak_topics=weak_topics,
             recommended_topic=recommended,
             daily_goal_target=self.daily_goal_target,
-            daily_goal_current=self.daily_goal_current
+            daily_goal_current=min(self.daily_goal_target, self.daily_goal_current + len(attempts)),
         )
 
     def _bkt_update(self, current_score: int, correct: bool) -> int:
