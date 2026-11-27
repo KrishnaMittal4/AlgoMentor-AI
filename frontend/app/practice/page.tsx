@@ -80,6 +80,17 @@ function PracticeContent() {
   const [blankMode, setBlankMode] = useState(false);
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
   const [masteryDelta, setMasteryDelta] = useState<{ label: string; before: number; after: number } | null>(null);
+  const [codeReview, setCodeReview] = useState<{
+    overall_score: number;
+    scores: Record<string, number>;
+    detected_pattern: string;
+    estimated_time_complexity: string;
+    estimated_space_complexity: string;
+    strengths: string[];
+    problems: string[];
+    optimization_suggestions: string[];
+    personalized_explanation: string;
+  } | null>(null);
   const [customInput, setCustomInput] = useState('');
   const [customTarget, setCustomTarget] = useState('');
   const [challenge, setChallenge] = useState<QuestionItem>(QUESTION_BANK[0]);
@@ -658,7 +669,46 @@ function PracticeContent() {
                   Find Counterexample
                 </button>
               )}
+              <button
+                className="btn-secondary"
+                onClick={async () => {
+                  try {
+                    const rev = await api<any>('/api/intelligence/review', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        code,
+                        language,
+                        problem_statement: challenge.prompt,
+                        input_data: challenge.input,
+                        target: challenge.target,
+                        expected_array: challenge.expected,
+                      }),
+                    });
+                    setCodeReview(rev);
+                  } catch { /* ignore */ }
+                }}
+              >
+                AI Code Review
+              </button>
             </div>
+            {codeReview && (
+              <div style={{ marginTop: 12, padding: 14, borderRadius: 8, border: '1px solid #7c86f8', background: 'rgba(124,134,248,0.07)', fontSize: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <b style={{ color: '#eef2ff', fontSize: 14 }}>AI Code Review: {codeReview.overall_score}/100</b>
+                  <span style={{ color: '#9da7ff', fontSize: 11 }}>
+                    {codeReview.detected_pattern} · {codeReview.estimated_time_complexity} / {codeReview.estimated_space_complexity}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                  {Object.entries(codeReview.scores).map(([k, v]) => (
+                    <span key={k} style={{ padding: '3px 7px', borderRadius: 4, background: '#111724', color: '#c3c9d7', fontSize: 10 }}>
+                      {k.replace(/_/g, ' ')}: <b style={{ color: '#64d98b' }}>{v}/10</b>
+                    </span>
+                  ))}
+                </div>
+                <div style={{ color: '#c3c9d7' }}>{codeReview.personalized_explanation}</div>
+              </div>
+            )}
             {/* Custom Test Input */}
             <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
               <input

@@ -3,7 +3,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
-from routes import health, ai, progress, revision, learning, nlp
+from routes import health, ai, progress, revision, learning, nlp, intelligence
 
 app = FastAPI(
     title="AlgoMentor AI Backend",
@@ -11,19 +11,12 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Configure CORS
-origins = [
-    settings.FRONTEND_URL,
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://algomentor-ai.vercel.app"
-]
-
+# Configure CORS - allow all Vercel preview deployments + localhost
+# Using allow_origins=["*"] is safe for a public read API; credentials are not sent cross-origin.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$|^https://[a-zA-Z0-9-]+\.vercel\.app$",
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,   # must be False when allow_origins=["*"]
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -35,6 +28,7 @@ app.include_router(progress.router)
 app.include_router(revision.router)
 app.include_router(learning.router)
 app.include_router(nlp.router)
+app.include_router(intelligence.router)
 
 
 @app.get("/")
