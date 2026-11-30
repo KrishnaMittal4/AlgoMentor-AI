@@ -1,4 +1,4 @@
-# AlgoMentor AI
+# CodiVisra
 ### Personal AI DSA Mentor & Interactive Engineering Platform
 
 AlgoMentor AI is an adaptive AI-powered DSA mentor that executes student code, detects why it fails, visualizes how it runs, remembers recurring mistakes, and recommends what the student should learn next.
